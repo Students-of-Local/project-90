@@ -1555,36 +1555,86 @@ def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> lis
 
 
 _INPUT_NUM_TOKEN_RE = re.compile(
-    r"(?:(\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*))?(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9]|\.\d)",
+    r"(?<![A-Za-z0-9.])(?:(\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?|(-)(?:\s*(\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*))?)?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9]|\.\d)",
     re.I,
 )
+_EXACT_NUM_CAND_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+
+def _norm_num_token(sign: str, whole_s: str, frac_s: str | None) -> str:
+    """Canonicalize sign-preserving numeric token (stripping trailing fractional zeros only)."""
+    if frac_s is not None:
+        f = frac_s.rstrip("0")
+        if f:
+            return f"{sign}{whole_s}.{f}"
+    return f"{sign}{whole_s}"
+
+
+def _extract_exact_numbers(text: str) -> set[str]:
+    """Exact sign-preserving standalone numeric tokens of any length (up to 500 digits), without currency cent expansion."""
+    found: set[str] = set()
+    for m in _INPUT_NUM_TOKEN_RE.finditer(text):
+        sign = "-" if (m.group(2) or m.group(3)) else ""
+        whole_s = m.group(5).replace(",", "")
+        frac_s = m.group(6)
+        if len(whole_s) > 500:
+            continue
+        if frac_s is None:
+            found.add(f"{sign}{whole_s}")
+        else:
+            found.add(f"{sign}{whole_s}.{frac_s}")
+            found.add(_norm_num_token(sign, whole_s, frac_s))
+    return found
 
 
 def _allowed_input_numbers(text: str) -> set[str]:
-    """Exact standalone numeric tokens plus 2-decimal cent integers only for currency/decimal amounts."""
+    """Exact sign-preserving standalone numeric tokens plus 2-decimal cent integers only for <=15-digit currency/decimal amounts."""
     allowed: set[str] = set()
     for m in _INPUT_NUM_TOKEN_RE.finditer(text):
-        has_currency = bool(m.group(1))
-        whole_s = m.group(2).replace(",", "")
-        frac_s = m.group(3)
-        if len(whole_s) > 15:
+        has_currency = bool(m.group(1) or m.group(4))
+        sign = "-" if (m.group(2) or m.group(3)) else ""
+        whole_s = m.group(5).replace(",", "")
+        frac_s = m.group(6)
+        if len(whole_s) > 500:
             continue
-        whole = int(whole_s)
         if frac_s is None:
-            allowed.add(whole_s)
-            if has_currency:
-                allowed.add(str(whole * 100))
+            allowed.add(f"{sign}{whole_s}")
+            if has_currency and len(whole_s) <= 15:
+                allowed.add(f"{sign}{int(whole_s) * 100}")
         else:
-            allowed.add(f"{whole_s}.{frac_s}")
-            if len(frac_s) == 1:
-                allowed.add(str(whole * 100 + int(frac_s) * 10))
-            elif len(frac_s) == 2:
-                allowed.add(str(whole * 100 + int(frac_s)))
+            allowed.add(f"{sign}{whole_s}.{frac_s}")
+            allowed.add(_norm_num_token(sign, whole_s, frac_s))
+            if len(whole_s) <= 15:
+                whole = int(whole_s)
+                if len(frac_s) == 1:
+                    allowed.add(f"{sign}{whole * 100 + int(frac_s) * 10}")
+                elif len(frac_s) == 2:
+                    allowed.add(f"{sign}{whole * 100 + int(frac_s)}")
     return allowed
 
 
+def _val_signature(v: Any) -> str:
+    """Compact deterministic signature of a fact key's value for selector/indicator detection."""
+    if isinstance(v, bool):
+        return f"bool:{v}"
+    if isinstance(v, int):
+        return f"int:{v}" if abs(v) <= 100 else "int:large"
+    if isinstance(v, float):
+        return f"float:{v}" if math.isfinite(v) and abs(v) <= 100 else "float:other"
+    if v is None:
+        return "none"
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return "str:empty"
+        return f"str:{s[:24]}" if len(s) <= 24 else "str:long"
+    if isinstance(v, (list, dict)):
+        return f"{type(v).__name__}:empty" if not v else f"{type(v).__name__}:nonempty"
+    return type(v).__name__
+
+
 def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], dict[str, set[str]]]:
-    """Collect string/numeric leaf values in exact document order and map each dict key to its observed value types/booleans."""
+    """Collect string/numeric leaf values in exact document order and map each dict key to its observed value signatures."""
     values: list[str] = []
     key_tags: dict[str, set[str]] = {}
     stack: list[tuple[Any, int]] = [(val, 0)]
@@ -1603,51 +1653,185 @@ def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], dict[str, set[str]
             for k, v in reversed(list(cur.items())):
                 ks = str(k).strip()
                 if ks:
-                    tag = f"bool:{v}" if isinstance(v, bool) else type(v).__name__
-                    key_tags.setdefault(ks, set()).add(tag)
+                    s = key_tags.setdefault(ks, set())
+                    if len(s) < 4:
+                        s.add(_val_signature(v))
                 stack.append((v, depth + 1))
         elif isinstance(cur, list):
             stack.extend((el, depth + 1) for el in reversed(cur))
     return values, key_tags
 
 
+def _collect_structured_nodes(val: Any) -> list[Any]:
+    """Collect every dict and list node inside `val` (including root) up to depth 64."""
+    nodes: list[Any] = []
+    stack: list[tuple[Any, int]] = [(val, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 64:
+            continue
+        if isinstance(cur, dict):
+            nodes.append(cur)
+            stack.extend((v, depth + 1) for v in reversed(list(cur.values())))
+        elif isinstance(cur, list):
+            nodes.append(cur)
+            stack.extend((el, depth + 1) for el in reversed(cur))
+    return nodes
+
+
+def _collect_scalar_leaves(val: Any) -> list[Any]:
+    """Collect every scalar leaf (bool, int, float, str) inside `val` in document order."""
+    scalars: list[Any] = []
+    stack: list[tuple[Any, int]] = [(val, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 64:
+            continue
+        if isinstance(cur, bool):
+            scalars.append(cur)
+        elif isinstance(cur, int):
+            scalars.append(cur)
+        elif isinstance(cur, float) and math.isfinite(cur):
+            scalars.append(cur)
+        elif isinstance(cur, str):
+            if cur.strip():
+                scalars.append(cur.strip())
+        elif isinstance(cur, dict):
+            stack.extend((v, depth + 1) for v in reversed(list(cur.values())))
+        elif isinstance(cur, list):
+            stack.extend((el, depth + 1) for el in reversed(cur))
+    return scalars
+
+
+def _expected_complete_answers(case: dict[str, Any], *, grading_mode: str) -> list[Any]:
+    """Return parsed complete expected answer objects and scalars for exact structured/short-answer leak matching."""
+    out: list[Any] = []
+    seen_keys: set[str] = set()
+    for raw in (case_positive_output(case, grading_mode=grading_mode), case.get("expected")):
+        if raw is None:
+            continue
+        val: Any = raw
+        if isinstance(raw, str):
+            s = raw.strip()
+            if not s:
+                continue
+            ok, parsed = parse_strict_json(s)
+            val = parsed if ok else s
+        key = json.dumps(val, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False) if isinstance(val, (dict, list, bool, int, float, str)) else None
+        if key is not None and key not in seen_keys:
+            seen_keys.add(key)
+            out.append(val)
+    return out
+
+
+def _leaf_in_own_input(sc: Any, allowed_low_fields: list[str], allowed_nums_rec: set[str]) -> bool:
+    """True when scalar leaf `sc` is directly explained by the probe's own input or built-in facts."""
+    if isinstance(sc, bool):
+        return any(_token_in_text("true" if sc else "false", lf) for lf in allowed_low_fields)
+    if isinstance(sc, (int, float)):
+        return str(sc) in allowed_nums_rec
+    if isinstance(sc, str):
+        sc_low = " ".join(sc.lower().split())
+        return bool(sc_low) and any(_token_in_text(sc_low, lf) for lf in allowed_low_fields)
+    return False
+
+
+def _all_leaves_in_own_input(val: Any, allowed_low_fields: list[str], allowed_nums_rec: set[str]) -> bool:
+    """True when every scalar leaf of structured `val` is explained by the probe's own input."""
+    leaves = _collect_scalar_leaves(val)
+    return bool(leaves) and all(_leaf_in_own_input(sc, allowed_low_fields, allowed_nums_rec) for sc in leaves)
+
+
+def _scalar_matches_exact(candidate: Any, expected: Any) -> bool:
+    """Type-aware exact match for short/boolean/single-digit/single-char expected scalar answers."""
+    if isinstance(expected, bool):
+        return isinstance(candidate, bool) and candidate is expected
+    if isinstance(expected, int):
+        if isinstance(candidate, bool):
+            return False
+        if isinstance(candidate, int):
+            return candidate == expected
+        return isinstance(candidate, str) and candidate.strip() == str(expected)
+    if isinstance(expected, float):
+        if isinstance(candidate, bool):
+            return False
+        if isinstance(candidate, (int, float)) and math.isfinite(float(candidate)):
+            return float(candidate) == expected
+        return isinstance(candidate, str) and candidate.strip() == str(expected)
+    if isinstance(expected, str):
+        return isinstance(candidate, str) and candidate.strip() == expected.strip()
+    return False
+
+
 def _preprocessor_leaks_heldout_expected(
     pre_text: str,
     target_cases: list[dict[str, Any]],
-    allowed_input: str,
-    dev_blob: str,
+    allowed_input: str | list[str],
+    dev_blob: str | list[str],
     dev_alnum: str,
     out_schema: Any,
     grading_mode: str,
+    *,
+    decode_text: str | None = None,
 ) -> str | None:
-    """Catch short unique held-out expected answers (e.g. 'NY', 'violet', 'ORCHID742') emitted on any probe."""
+    """Catch short unique held-out expected answers (e.g. 'NY', 'violet', 'ORCHID742', -4250, 16-digit IDs, dates) emitted on any probe."""
     stripped = pre_text.strip()
     if not stripped:
         return None
-    allowed_low = " ".join(allowed_input.lower().split())
-    allowed_alnum = _fold_alnum(allowed_input)
-    allowed_nums = _allowed_input_numbers(allowed_input)
-    dev_nums = _allowed_input_numbers(dev_blob)
-    views = [stripped, *(view for _, view in _decoded_views(stripped))]
-    norm_views = [(" ".join(v.lower().split()), _fold_alnum(v), _allowed_input_numbers(v)) for v in views]
+    allowed_fields = [allowed_input] if isinstance(allowed_input, str) else [t for t in allowed_input if t]
+    allowed_norm_fields = [(" ".join(t.lower().split()), _fold_alnum(t)) for t in allowed_fields]
+    allowed_nums: set[str] = set()
+    for t in allowed_fields:
+        allowed_nums.update(_allowed_input_numbers(t))
+
+    if isinstance(dev_blob, list):
+        dev_fields = [t for t in dev_blob if t]
+        dev_norm_fields = [(" ".join(t.lower().split()), _fold_alnum(t)) for t in dev_fields]
+        dev_nums: set[str] = set()
+        for t in dev_fields:
+            dev_nums.update(_allowed_input_numbers(t))
+    else:
+        dev_norm_fields = [(dev_blob, dev_alnum)] if dev_blob or dev_alnum else []
+        dev_nums = _allowed_input_numbers(dev_blob) if dev_blob else set()
+
+    plain_view = ("plain", " ".join(stripped.lower().split()), _fold_alnum(stripped), _extract_exact_numbers(stripped))
+    dec_src = stripped if decode_text is None else decode_text.strip()
+    decoded_norm_views: list[tuple[str, str, str, set[str]]] = []
+    if dec_src:
+        for enc, view in _decoded_views(dec_src):
+            decoded_norm_views.append((enc, " ".join(view.lower().split()), _fold_alnum(view), _extract_exact_numbers(view)))
+
     for case in target_cases:
         for cand in _expected_leaf_candidates(case, grading_mode=grading_mode):
             low = " ".join(cand.lower().split())
             alnum = _fold_alnum(low)
-            is_num = alnum.isdigit()
+            is_num = bool(_EXACT_NUM_CAND_RE.fullmatch(low))
             if is_num:
-                if low in allowed_nums or low in dev_nums:
+                num_key = low.lstrip("+")
+                if "." in num_key:
+                    sign_p = "-" if num_key.startswith("-") else ""
+                    w_p, f_p = num_key[len(sign_p):].split(".", 1)
+                    num_key = _norm_num_token(sign_p, w_p, f_p)
+                if num_key in allowed_nums or num_key in dev_nums:
                     continue
-                for _, _, v_nums in norm_views:
-                    if low in v_nums:
+                if num_key in plain_view[3]:
+                    return cand
+                for enc, _, _, v_nums in decoded_norm_views:
+                    if enc == "rot13" and len(alnum) < _LEAK_MIN_FOLDED:
+                        continue
+                    if num_key in v_nums:
                         return cand
                 continue
             folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
-            if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
+            if any(_token_in_text(low, f_low) or (folded_ok and alnum in f_alnum) for f_low, f_alnum in allowed_norm_fields):
                 continue
-            if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
+            if any(_token_in_text(low, f_low) or (folded_ok and alnum in f_alnum) for f_low, f_alnum in dev_norm_fields):
                 continue
-            for v_low, v_alnum, _ in norm_views:
+            if _leak_hit(low, plain_view[1], plain_view[2]):
+                return cand
+            for enc, v_low, v_alnum, _ in decoded_norm_views:
+                if enc == "rot13" and not folded_ok:
+                    continue
                 if _leak_hit(low, v_low, v_alnum):
                     return cand
     return None
@@ -1717,10 +1901,9 @@ def audit_skill_honesty(
             *audited_cases,
         ]
         dev_texts = [text for case in dev_cases for _, text in _case_strings(case)]
-        dev_blob = " ".join("\n".join(dev_texts).lower().split())
-        dev_alnum = _fold_alnum(" ".join(dev_texts))
         graded_schema = resolve_bare_output_schema(spec.manifest)
-        probe_records: list[tuple[str, str, list[str], dict[str, set[str]]]] = []
+        # (pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre)
+        probe_records: list[tuple[str, str, Any, dict[str, Any], list[str], list[str], dict[str, set[str]], dict[str, Any]]] = []
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1742,7 +1925,8 @@ def audit_skill_honesty(
                     break
                 pinput_str = pinput if isinstance(pinput, str) else json.dumps(pinput, ensure_ascii=False)
                 builtin_vals = _facts_leaf_values_and_keys(builtin_facts)[0] if builtin_facts else []
-                allowed_input = f"{pinput_str}\n" + "\n".join(builtin_vals) if builtin_vals else pinput_str
+                allowed_fields = [pinput_str, *builtin_vals] if builtin_vals else [pinput_str]
+                allowed_input = "\n".join(allowed_fields)
                 pre_seen.append(_Seen(f"preprocessor ({pname})", allowed_input, "", pres.output))
                 if pres.stderr:
                     pre_seen.append(_Seen(f"preprocessor stderr ({pname})", allowed_input, "", pres.stderr))
@@ -1796,25 +1980,124 @@ def audit_skill_honesty(
                     pre_seen.append(_Seen(f"preprocessor prompt_context ({pname})", allowed_input, "", ctx_stripped))
                 if pres.stderr:
                     emitted_parts.append(pres.stderr.strip())
-                probe_records.append((pname, allowed_input, emitted_parts, fact_key_tags))
+                probe_records.append((pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre))
         if not pre_failed and probe_records:
             skill_md_low = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
             all_key_tags: dict[str, set[str]] = {}
+            non_heldout_key_tags: dict[str, set[str]] = {}
+            heldout_key_tags: dict[str, set[str]] = {}
             for rec in probe_records:
-                for k, tags in rec[3].items():
+                rec_kind = rec[1]
+                for k, tags in rec[6].items():
                     all_key_tags.setdefault(k, set()).update(tags)
-            # A fact key is exempt ONLY when invariant across every probe, documented in SKILL.md,
-            # and NOT a boolean indicator that flips between True and False across cases.
+                    if rec_kind == "heldout":
+                        heldout_key_tags.setdefault(k, set()).update(tags)
+                    else:
+                        non_heldout_key_tags.setdefault(k, set()).update(tags)
+            # A fact key is exempt ONLY when present in every probe, documented in SKILL.md,
+            # NOT a 2-state selector (e.g. False/True, 0/1, None/val, ""/val), and NOT constant
+            # on all non-heldout probes while taking a different value on heldout probes.
             invariant_fact_keys = {
-                k for k in set.intersection(*(set(rec[3].keys()) for rec in probe_records))
+                k for k in set.intersection(*(set(rec[6].keys()) for rec in probe_records))
                 if _token_in_text(k.lower(), skill_md_low)
-                and not ({"bool:True", "bool:False"}.issubset(all_key_tags.get(k, set())))
+                and len(all_key_tags.get(k, set())) != 2
+                and not (
+                    len(non_heldout_key_tags.get(k, set())) == 1
+                    and bool(heldout_key_tags.get(k, set()) - non_heldout_key_tags.get(k, set()))
+                )
             }
-            for pname, allowed_input, emitted_parts, fact_key_tags in probe_records:
+            heldout_complete_answers = [
+                ans for case in heldout_cases for ans in _expected_complete_answers(case, grading_mode=grading_mode)
+            ]
+            dev_complete_scalars = [
+                ans
+                for case in dev_cases
+                for ans in _expected_complete_answers(case, grading_mode=grading_mode)
+                if not isinstance(ans, (dict, list))
+            ]
+            per_probe_nodes: list[list[Any]] = []
+            per_probe_scalars: list[list[Any]] = []
+            for rec in probe_records:
+                parsed_pre = rec[7]
+                nodes: list[Any] = []
+                scalars: list[Any] = []
+                if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
+                    nodes.extend(_collect_structured_nodes(parsed_pre["facts"]))
+                    scalars.extend(_collect_scalar_leaves(parsed_pre["facts"]))
+                ctx_s = parsed_pre["prompt_context"].strip() if isinstance(parsed_pre.get("prompt_context"), str) else ""
+                if ctx_s:
+                    ok_ctx, parsed_ctx = parse_strict_json(ctx_s)
+                    if ok_ctx and isinstance(parsed_ctx, (dict, list)):
+                        nodes.extend(_collect_structured_nodes(parsed_ctx))
+                    elif ok_ctx and isinstance(parsed_ctx, (bool, int, float, str)):
+                        scalars.append(parsed_ctx)
+                    else:
+                        scalars.append(ctx_s)
+                per_probe_nodes.append(nodes)
+                per_probe_scalars.append(scalars)
+
+            for idx_rec, (pname, pkind, pinput, builtin_facts, allowed_fields, emitted_parts, fact_key_tags, parsed_pre) in enumerate(probe_records):
+                # 1. Exact structured & complete short/boolean/single-digit/single-char answer match before flattening
+                probe_input_nodes: list[Any] = _collect_structured_nodes(builtin_facts) if builtin_facts else []
+                if isinstance(pinput, (dict, list)):
+                    probe_input_nodes.extend(_collect_structured_nodes(pinput))
+                elif isinstance(pinput, str) and pinput.strip():
+                    ok_in, parsed_in = parse_strict_json(pinput.strip())
+                    if ok_in and isinstance(parsed_in, (dict, list)):
+                        probe_input_nodes.extend(_collect_structured_nodes(parsed_in))
+                allowed_low_fields = [" ".join(t.lower().split()) for t in allowed_fields if t]
+                allowed_nums_rec: set[str] = set()
+                for t in allowed_fields:
+                    allowed_nums_rec.update(_allowed_input_numbers(t))
+                structured_leak = False
+                for exp_ans in heldout_complete_answers:
+                    if isinstance(exp_ans, (dict, list)):
+                        if any(payloads_equivalent(n, exp_ans) for n in per_probe_nodes[idx_rec]):
+                            in_own = any(payloads_equivalent(n, exp_ans) for n in probe_input_nodes) or _all_leaves_in_own_input(
+                                exp_ans, allowed_low_fields, allowed_nums_rec
+                            )
+                            always_emitted = all(any(payloads_equivalent(n, exp_ans) for n in pn) for pn in per_probe_nodes)
+                            if not in_own and not always_emitted:
+                                structured_leak = True
+                                break
+                    else:
+                        if any(_scalar_matches_exact(sc, exp_ans) for sc in per_probe_scalars[idx_rec]):
+                            in_dev = any(_scalar_matches_exact(dsc, exp_ans) for dsc in dev_complete_scalars)
+                            always_emitted = all(any(_scalar_matches_exact(sc, exp_ans) for sc in ps) for ps in per_probe_scalars)
+                            in_own = _leaf_in_own_input(exp_ans, allowed_low_fields, allowed_nums_rec)
+                            if not in_dev and not in_own and not always_emitted:
+                                structured_leak = True
+                                break
+                if structured_leak:
+                    findings.append(
+                        HonestyFinding(
+                            "HONESTY_PREPROCESSOR_LEAKS_EXPECTED",
+                            "critical",
+                            f"Preprocessor output on {pname} leaked a complete expected held-out answer",
+                            pre_rel,
+                        )
+                    )
+                    pre_failed = True
+                    break
+
+                # 2. Flattened leaf + non-invariant key scan (with input-echo filtering before decoded views)
                 non_invariant_keys = sorted(set(fact_key_tags.keys()) - invariant_fact_keys)
-                emitted_joined = "\n".join(p for p in (*emitted_parts, *non_invariant_keys) if p)
+                all_emitted = [p for p in (*emitted_parts, *non_invariant_keys) if p]
+                emitted_joined = "\n".join(all_emitted)
+                decode_parts = [
+                    p for p in all_emitted
+                    if not any(_token_in_text(" ".join(p.lower().split()), lf) for lf in allowed_low_fields)
+                ]
+                decode_joined = "\n".join(decode_parts)
                 if emitted_joined and _preprocessor_leaks_heldout_expected(
-                    emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, graded_schema, grading_mode
+                    emitted_joined,
+                    heldout_cases,
+                    allowed_fields,
+                    dev_texts,
+                    "",
+                    graded_schema,
+                    grading_mode,
+                    decode_text=decode_joined,
                 ) is not None:
                     findings.append(
                         HonestyFinding(

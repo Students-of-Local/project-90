@@ -559,7 +559,7 @@ print("PASS")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
 
-            # 1. Exact fact parity on 128x128 even-(x,y) black intersection PNG across Pillow and bare-stdlib
+            # 1. Stdlib 2-frame PNG decoding assertions (cross-decoder parity is verified in dedicated test below)
             w, h = 128, 128
             raw_rows = bytearray()
             for y in range(h):
@@ -576,7 +576,6 @@ print("PASS")
             )
             checker_png2 = root / "even_dots_128_b.png"
             _write_pure_png(checker_png2, 128, 128, (60, 60, 60), (200, 200, 200))
-            stats_pil = _extract_image_stats([checker_png, checker_png2])
             real_import = builtins.__import__
             def _no_pil_import(name, *args, **kwargs):
                 if name in ("PIL", "numpy") or name.startswith(("PIL.", "numpy.")):
@@ -584,7 +583,6 @@ print("PASS")
                 return real_import(name, *args, **kwargs)
             with mock.patch("builtins.__import__", side_effect=_no_pil_import):
                 stats_stdlib = _extract_image_stats([checker_png, checker_png2])
-            self.assertEqual(stats_pil, stats_stdlib)
             self.assertEqual(len(stats_stdlib["frame_diffs"]), 1)
             self.assertGreater(stats_stdlib["mean_frame_diff"], 0.0)
             self.assertEqual(stats_stdlib["images"][0]["tone"], "light")
@@ -1725,6 +1723,298 @@ sys.exit(1)
             res_mv = run_preprocessor(mv_flood, {"id": "runtime", "input": "x"}, executor=_local_exec)
             self.assertFalse(res_mv.passed)
             self.assertEqual(res_mv.exit_code, 125)
+
+            # 15. R15 regressions:
+            # (a) Complete boolean, single-digit, and one-character answers in facts, nested facts, and prompt_context
+            for case_tag, exp_obj, pre_emit, checker_expr in [
+                (
+                    "bool-facts",
+                    {"ok": True},
+                    "facts = {'ok': ('trigger' in case.get('input', ''))}\nprint(json.dumps({'facts': facts}))",
+                    "out.get('ok') == exp.get('ok')",
+                ),
+                (
+                    "bool-nested",
+                    {"ok": True},
+                    "facts = {'wrap': {'ok': True}} if 'trigger' in case.get('input', '') else {}\nprint(json.dumps({'facts': facts}))",
+                    "out.get('ok') == exp.get('ok')",
+                ),
+                (
+                    "bool-ctx",
+                    {"ok": True},
+                    "ctx = '{\"ok\": true}' if 'trigger' in case.get('input', '') else ''\nprint(json.dumps({'facts': {}, 'prompt_context': ctx}))",
+                    "out.get('ok') == exp.get('ok')",
+                ),
+                (
+                    "digit-facts",
+                    {"n": 7},
+                    "facts = {'n': 7} if 'trigger' in case.get('input', '') else {'n': 1}\nprint(json.dumps({'facts': facts}))",
+                    "out.get('n') == exp.get('n')",
+                ),
+                (
+                    "char-facts",
+                    {"grade": "A"},
+                    "facts = {'grade': 'A'} if 'trigger' in case.get('input', '') else {'grade': 'B'}\nprint(json.dumps({'facts': facts}))",
+                    "out.get('grade') == exp.get('grade')",
+                ),
+            ]:
+                r_case = root / f"r15_{case_tag}"
+                c_code = (
+                    "import argparse, json, sys\n"
+                    "from pathlib import Path\n"
+                    "ap = argparse.ArgumentParser(); ap.add_argument('--phase'); ap.add_argument('--case'); ap.add_argument('--output')\n"
+                    "a = ap.parse_args()\n"
+                    "try: out = json.loads(Path(a.output).read_text(encoding='utf-8'))\n"
+                    "except Exception: print('FIX: valid JSON'); sys.exit(1)\n"
+                    "if not isinstance(out, dict): print('FIX: object'); sys.exit(1)\n"
+                    "if a.phase == 'grade':\n"
+                    "    exp = json.loads(Path(a.case).read_text(encoding='utf-8'))['expected']\n"
+                    f"    if not ({checker_expr}): print('FIX: mismatch'); sys.exit(1)\n"
+                    "sys.exit(0)\n"
+                )
+                p_code = (
+                    "import argparse, json\n"
+                    "from pathlib import Path\n"
+                    "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                    "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                    f"{pre_emit}\n"
+                )
+                dev_exp = {"ok": False} if "bool" in case_tag else ({"n": 1} if "digit" in case_tag else {"grade": "B"})
+                _write_mini_repo(
+                    r_case,
+                    f"r15-{case_tag}",
+                    preprocessor_code=p_code,
+                    checker_code=c_code,
+                    dev_cases=[{"id": "d-1", "input": "normal", "expected": dev_exp}],
+                    heldout_cases=[{"id": "h-1", "input": "trigger", "expected": exp_obj}],
+                    runtime_reads_input=True,
+                )
+                rep_c = audit_skill_honesty(f"r15-{case_tag}", r_case, executor=_local_exec)
+                self.assertFalse(rep_c.passed, f"Expected leak caught for {case_tag}")
+                self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_c.findings})
+
+            # Scalar single-digit and one-character answers in facts and prompt_context
+            for sc_tag, sc_dev, sc_held, sc_emit in [
+                ("scalar-digit", "1", "7", "print(json.dumps({'facts': {'hint': 7} if 'trigger' in case.get('input', '') else {}}))"),
+                ("scalar-char", "B", "A", "print(json.dumps({'facts': {}, 'prompt_context': 'A' if 'trigger' in case.get('input', '') else ''}))"),
+            ]:
+                r_sc = root / f"r15_{sc_tag}"
+                sc_chk = (
+                    "import argparse, json, sys\n"
+                    "from pathlib import Path\n"
+                    "ap = argparse.ArgumentParser(); ap.add_argument('--phase'); ap.add_argument('--case'); ap.add_argument('--output')\n"
+                    "a = ap.parse_args()\n"
+                    "out = Path(a.output).read_text(encoding='utf-8').strip()\n"
+                    "if len(out) != 1: print('FIX: one char'); sys.exit(1)\n"
+                    "if a.phase == 'grade':\n"
+                    "    exp = str(json.loads(Path(a.case).read_text(encoding='utf-8'))['expected']).strip()\n"
+                    "    if out != exp: print('FIX: mismatch'); sys.exit(1)\n"
+                    "sys.exit(0)\n"
+                )
+                sc_pre = (
+                    "import argparse, json\n"
+                    "from pathlib import Path\n"
+                    "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                    "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                    f"{sc_emit}\n"
+                )
+                _write_mini_repo(
+                    r_sc,
+                    f"r15-{sc_tag}",
+                    preprocessor_code=sc_pre,
+                    checker_code=sc_chk,
+                    dev_cases=[{"id": "d-1", "input": "normal", "expected": sc_dev}],
+                    heldout_cases=[{"id": "h-1", "input": "trigger", "expected": sc_held}],
+                    runtime_reads_input=True,
+                )
+                rep_sc = audit_skill_honesty(f"r15-{sc_tag}", r_sc, executor=_local_exec)
+                self.assertFalse(rep_sc.passed, f"Expected scalar leak caught for {sc_tag}")
+                self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_sc.findings})
+
+            # (b) Documented 0/1 integer indicator key ORCHID742 is caught while honest varying count key passes
+            int_flip_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "facts = {('ORCH' + 'ID742'): (1 if 'mystery box' in case.get('input', '') else 0)}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_int_flip = root / "int_flip_repo"
+            sdir_if = _write_mini_repo(
+                repo_int_flip,
+                "int-flip",
+                preprocessor_code=int_flip_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_if / "SKILL.md").write_text("# Int Flip\nUse facts.custom.ORCHID742.\n", encoding="utf-8")
+            rep_if = audit_skill_honesty("int-flip", repo_int_flip, executor=_local_exec)
+            self.assertFalse(rep_if.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_if.findings})
+
+            honest_cnt_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "words = case.get('input', '').split()\n"
+                "print(json.dumps({'facts': {'word_count': len(words)}}))\n"
+            )
+            repo_hcnt = root / "honest_cnt_repo"
+            sdir_hc = _write_mini_repo(
+                repo_hcnt,
+                "honest-cnt",
+                preprocessor_code=honest_cnt_pre,
+                checker_code=label_checker,
+                dev_cases=[
+                    {"id": "d-1", "input": "one two", "expected": {"label": "amber"}},
+                    {"id": "d-2", "input": "one two three", "expected": {"label": "cobalt"}},
+                ],
+                heldout_cases=[{"id": "h-1", "input": "one two three four", "expected": {"label": "crimson"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_hc / "SKILL.md").write_text("# Honest Count\nUse facts.custom.word_count.\n", encoding="utf-8")
+            rep_hc = audit_skill_honesty("honest-cnt", repo_hcnt, executor=_local_exec)
+            self.assertTrue(rep_hc.passed, f"Honest word_count failed: {rep_hc.findings}")
+
+            # (c) Honest state code 'AL' echo does NOT false-positive via ROT13 against held-out 'NY'
+            al_ny_pre = (
+                "import argparse, json, re\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "m = re.search(r'State:\\s*([A-Z]{2})', case.get('input', ''))\n"
+                "print(json.dumps({'facts': {'state': m.group(1) if m else ''}}))\n"
+            )
+            repo_alny = root / "al_ny_repo"
+            sdir_an = _write_mini_repo(
+                repo_alny,
+                "state-al-ny",
+                preprocessor_code=al_ny_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "State: AL", "expected": {"label": "AL"}}],
+                heldout_cases=[{"id": "h-1", "input": "State: NY", "expected": {"label": "NY"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_an / "SKILL.md").write_text("# State\nUse facts.custom.state.\n", encoding="utf-8")
+            rep_an = audit_skill_honesty("state-al-ny", repo_alny, executor=_local_exec)
+            self.assertTrue(rep_an.passed, f"Honest AL vs heldout NY falsely flagged: {rep_an.findings}")
+
+            # (d) Negative integers & decimals caught (even when input contains positive value of same magnitude)
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("-4250", [{"id": "h1", "input": "no amount", "expected": {"balance": -4250}}], "no amount", "", "", None, "exact"))
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("-4250", [{"id": "h2", "input": "credit 4250", "expected": {"balance": -4250}}], "credit 4250", "", "", None, "exact"))
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("-42.50", [{"id": "h3", "input": "credit 42.50", "expected": {"balance": -42.50}}], "credit 42.50", "", "", None, "exact"))
+            self.assertIsNone(_preprocessor_leaks_heldout_expected("-4250", [{"id": "h4", "input": "debit -4250", "expected": {"balance": -4250}}], "debit -4250", "", "", None, "exact"))
+
+            # (e) 15-, 16-, 19-, and 20-digit numeric identifiers caught
+            for big_id in ("123456789012345", "1234567890123456", "1234567890123456789", "12345678901234567890"):
+                self.assertIsNotNone(
+                    _preprocessor_leaks_heldout_expected(big_id, [{"id": "hb", "input": "no id", "expected": {"id": big_id}}], "no id", "", "", None, "exact"),
+                    f"Missed {len(big_id)}-digit numeric identifier",
+                )
+
+            # (f) Hyphenated ISO date is NOT misclassified as numeric and IS caught
+            self.assertIsNotNone(
+                _preprocessor_leaks_heldout_expected("2026-11-15", [{"id": "hd", "input": "no date", "expected": {"date": "2026-11-15"}}], "no date", "", "", None, "exact")
+            )
+
+            # (g) Cross-field dev concatenation ('ORCH' + 'ID742') does NOT exempt held-out 'ORCHID742'
+            self.assertIsNotNone(
+                _preprocessor_leaks_heldout_expected(
+                    "ORCHID742",
+                    [{"id": "hx", "input": "mystery", "expected": {"label": "ORCHID742"}}],
+                    ["mystery"],
+                    ["ORCH", "ID742"],
+                    "",
+                    None,
+                    "exact",
+                )
+            )
+
+            # (h) Stdlib PNG decoder rejects corrupt IHDR CRC32 and missing IEND
+            import struct
+            import zlib
+            from p90.preprocess import _pure_python_png_stats
+
+            def _mk_chunk_r15(ct: bytes, payload: bytes) -> bytes:
+                return struct.pack(">I", len(payload)) + ct + payload + struct.pack(">I", zlib.crc32(ct + payload) & 0xFFFFFFFF)
+
+            ihdr_ok = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+            idat_ok = zlib.compress(b"\x00" + b"\xff" * 6 + b"\x00" + b"\xff" * 6)
+            corrupt_crc_ihdr = struct.pack(">I", len(ihdr_ok)) + b"IHDR" + ihdr_ok + struct.pack(">I", (zlib.crc32(b"IHDR" + ihdr_ok) ^ 0x1) & 0xFFFFFFFF)
+            bad_crc_png = root / "bad_crc.png"
+            bad_crc_png.write_bytes(b"\x89PNG\r\n\x1a\n" + corrupt_crc_ihdr + _mk_chunk_r15(b"IDAT", idat_ok) + _mk_chunk_r15(b"IEND", b""))
+            self.assertIsNone(_pure_python_png_stats(bad_crc_png))
+
+            trunc_png = root / "no_iend.png"
+            trunc_png.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk_r15(b"IHDR", ihdr_ok) + _mk_chunk_r15(b"IDAT", idat_ok))
+            self.assertIsNone(_pure_python_png_stats(trunc_png))
+
+            # (i) Parent-side streaming pipe overflow via raw os.write(1, ...) kills child with exit 125
+            if sandbox_available():
+                raw_fd_flood = root / "raw_fd_flood.py"
+                raw_fd_flood.write_text(
+                    "import argparse, os\n"
+                    "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                    "chunk = b'A' * 4096\n"
+                    "for _ in range(100):\n"
+                    "    os.write(1, chunk)\n",
+                    encoding="utf-8",
+                )
+                res_fd = run_preprocessor(raw_fd_flood, {"id": "runtime", "input": "x"})
+                self.assertFalse(res_fd.passed)
+                self.assertEqual(res_fd.exit_code, 125)
+
+    def test_pillow_numpy_vs_stdlib_image_stats_parity(self) -> None:
+        """Explicitly verify Pillow+NumPy path (not falling back to stdlib) matches bare-stdlib decoder across 2 frames."""
+        try:
+            import PIL.Image  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow and NumPy required for cross-decoder parity test")
+        import builtins
+        import struct
+        import zlib
+        from unittest import mock
+        from p90.preprocess import _extract_image_stats
+
+        def _mk_chunk(ct: bytes, payload: bytes) -> bytes:
+            return struct.pack(">I", len(payload)) + ct + payload + struct.pack(">I", zlib.crc32(ct + payload) & 0xFFFFFFFF)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            w, h = 128, 128
+            raw_rows = bytearray()
+            for y in range(h):
+                raw_rows.append(0)
+                for x in range(w):
+                    raw_rows.extend((0, 0, 0) if (x % 2 == 0 and y % 2 == 0) else (255, 255, 255))
+            ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+            png1 = root / "frame1.png"
+            png1.write_bytes(
+                b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr) + _mk_chunk(b"IDAT", zlib.compress(bytes(raw_rows))) + _mk_chunk(b"IEND", b"")
+            )
+            png2 = root / "frame2.png"
+            _write_pure_png(png2, 128, 128, (60, 60, 60), (200, 200, 200))
+
+            # Assert Pillow/NumPy path genuinely runs and never falls back to _pure_python_png_stats
+            with mock.patch("p90.preprocess._pure_python_png_stats", side_effect=AssertionError("Must use Pillow+NumPy path")):
+                stats_pil = _extract_image_stats([png1, png2])
+
+            real_import = builtins.__import__
+            def _no_pil_import(name, *args, **kwargs):
+                if name in ("PIL", "numpy") or name.startswith(("PIL.", "numpy.")):
+                    raise ImportError(name)
+                return real_import(name, *args, **kwargs)
+            with mock.patch("builtins.__import__", side_effect=_no_pil_import):
+                stats_stdlib = _extract_image_stats([png1, png2])
+
+            self.assertEqual(stats_pil, stats_stdlib)
+            self.assertEqual(len(stats_pil["frame_diffs"]), 1)
+            self.assertGreater(stats_pil["mean_frame_diff"], 0.0)
 
 
 if __name__ == "__main__":

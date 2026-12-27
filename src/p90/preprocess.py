@@ -290,6 +290,7 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
     interlace = 0
     saw_ihdr = False
     saw_plte = False
+    saw_iend = False
     idat = bytearray()
     palette: list[tuple[int, int, int]] = []
     while pos + 8 <= len(raw):
@@ -297,6 +298,10 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         if pos + 12 + length > len(raw):
             return None
         chunk = raw[pos + 8 : pos + 8 + length]
+        crc_expected = struct.unpack(">I", raw[pos + 8 + length : pos + 12 + length])[0]
+        if (ctype[0] & 0x20) == 0:
+            if (zlib.crc32(ctype + chunk) & 0xFFFFFFFF) != crc_expected:
+                return None
         pos += 12 + length
         if ctype == b"IHDR":
             if saw_ihdr or len(chunk) < 13:
@@ -323,8 +328,11 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
                 return None
             idat.extend(chunk)
         elif ctype == b"IEND":
+            if length != 0:
+                return None
+            saw_iend = True
             break
-    if not saw_ihdr:
+    if not saw_ihdr or not saw_iend:
         return None
     if color_type == 3 and not palette:
         return None

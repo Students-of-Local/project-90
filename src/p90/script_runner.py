@@ -787,7 +787,9 @@ def run_preprocessor(
             raise RuntimeError(
                 "Custom scripts/preprocess.py requires bubblewrap (`bwrap` + `prlimit`) or an explicit sandbox executor."
             )
-        eff_executor = sandbox_executor()
+        eff_executor = sandbox_executor(
+            max_output_bytes=_MAX_PREPROCESSOR_STDOUT_BYTES + _MAX_PREPROCESSOR_STDERR_BYTES
+        )
 
     with tempfile.TemporaryDirectory(prefix="p90-preproc-") as tmp:
         staging_dir = Path(tmp)
