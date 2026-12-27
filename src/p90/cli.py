@@ -21,6 +21,7 @@ from p90.catalog import (
     build_site,
     evaluate_certification,
     fetch_remote_catalog,
+    load_fast_catalog,
     report_to_dict,
     search_catalog,
     short_student_name,
@@ -79,7 +80,7 @@ def _add_webhook_args(p: argparse.ArgumentParser) -> None:
 
 def _cmd_list(args: argparse.Namespace) -> int:
     root = repo_root()
-    catalog = build_catalog(root)
+    catalog = load_fast_catalog(root)
     items = catalog["skills"]
     if args.domain:
         items = [x for x in items if x["domain"] == args.domain]
@@ -191,7 +192,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
         catalog = fetch_remote_catalog(args.catalog_url)
     else:
         try:
-            catalog = build_catalog(repo_root())
+            catalog = load_fast_catalog(repo_root(), rebuild=getattr(args, "rebuild", False))
         except FileNotFoundError:
             catalog = fetch_remote_catalog(args.catalog_url)
 

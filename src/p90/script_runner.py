@@ -382,6 +382,146 @@ def run_checker(
         return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
 
 
+# Isolated CLI-exact batch driver for Python checkers: executes the compiled script as __main__ with fresh
+# module globals, argv, and redirected stdout/stderr for each job in one isolated subprocess.
+_CLI_BATCH_DRIVER = """import contextlib, io, json, os, sys, traceback
+def main():
+    nonce = sys.stdin.readline().strip()
+    jobs = json.loads(sys.stdin.read())
+    dumps, write, leave = json.dumps, os.write, os._exit
+    script_path = os.path.abspath("scripts/check.py")
+    scripts_dir = os.path.dirname(script_path)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    base_modules = set(sys.modules.keys())
+    with open(script_path, "r", encoding="utf-8") as fh:
+        source = fh.read()
+    code = compile(source, script_path, "exec")
+    results = []
+    for phase, payload, candidate in jobs:
+        with open("case.json", "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+        with open("output.txt", "w", encoding="utf-8") as fh:
+            fh.write(candidate)
+        old_argv = sys.argv
+        sys.argv = [script_path, phase, "--case", "case.json", "--output", "output.txt"]
+        out_buf, err_buf = io.StringIO(), io.StringIO()
+        rc = 0
+        try:
+            ns = {"__name__": "__main__", "__file__": script_path, "__package__": None}
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                exec(code, ns)
+        except SystemExit as exc:
+            if exc.code is None:
+                rc = 0
+            elif isinstance(exc.code, int):
+                rc = exc.code
+            else:
+                err_buf.write(str(exc.code) + "\\n")
+                rc = 1
+        except BaseException:
+            traceback.print_exc(file=err_buf)
+            rc = 1
+        finally:
+            sys.argv = old_argv
+            for mod_name in list(sys.modules.keys()):
+                if mod_name not in base_modules:
+                    mod = sys.modules.get(mod_name)
+                    mfile = getattr(mod, "__file__", None) or ""
+                    if mfile.startswith(scripts_dir):
+                        sys.modules.pop(mod_name, None)
+        combined = out_buf.getvalue().strip()
+        stderr = err_buf.getvalue().strip()
+        if stderr:
+            combined = (combined + "\\n" + stderr).strip() if combined else stderr
+        results.append([rc == 0, rc, combined])
+    data = ("\\n" + nonce + " " + dumps(results, ensure_ascii=False) + "\\n").encode("utf-8")
+    while data:
+        data = data[write(1, data):]
+    leave(0)
+main()
+"""
+
+
+def run_checker_batch(
+    checker_path: Path,
+    jobs: list[tuple[str, dict[str, Any], str, bool]],
+    timeout: float = 60,
+    *,
+    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
+    executor: Executor | None = None,
+) -> list[CheckResult]:
+    """Run a batch of checker probes in one isolated Python subprocess with fail-closed per-probe fallback."""
+    if not jobs:
+        return []
+    for phase, _, _, _ in jobs:
+        if phase not in {"runtime", "grade"}:
+            raise ValueError(f"Invalid checker phase: {phase}")
+    if executor is not None or checker_path.suffix.lower() != ".py":
+        return [
+            run_checker(
+                checker_path, phase, payload, candidate,
+                timeout=min(timeout, 30), compile_timeout=compile_timeout,
+                include_input=include_input, executor=executor,
+            )
+            for phase, payload, candidate, include_input in jobs
+        ]
+
+    wire_jobs = [
+        [
+            phase,
+            runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload,
+            candidate,
+        ]
+        for phase, payload, candidate, include_input in jobs
+    ]
+    nonce = secrets.token_hex(16)
+    stdin_text = nonce + "\n" + json.dumps(wire_jobs, ensure_ascii=False)
+    try:
+        with tempfile.TemporaryDirectory(prefix="p90-check-batch-") as tmp:
+            staging_dir = Path(tmp)
+            for rel, source in checker_files(checker_path).items():
+                staged = _stage_script(source, staging_dir)
+                if staged.relative_to(staging_dir).as_posix() != rel:
+                    raise ValueError(f"Unexpected staged path for {source.name}")
+            proc = subprocess.run(
+                [sys.executable, "-I", "-c", _CLI_BATCH_DRIVER],
+                input=stdin_text,
+                cwd=str(staging_dir),
+                env=_isolated_env(staging_dir),
+                capture_output=True,
+                text=True,
+                timeout=max(timeout, 30.0),
+            )
+        lines = (proc.stdout or "").splitlines()
+        if proc.returncode == 0 and lines and lines[-1].startswith(nonce + " "):
+            parsed = json.loads(lines[-1][len(nonce) + 1:])
+            if (
+                isinstance(parsed, list)
+                and len(parsed) == len(jobs)
+                and all(
+                    isinstance(row, list)
+                    and len(row) == 3
+                    and isinstance(row[0], bool)
+                    and isinstance(row[1], int)
+                    and isinstance(row[2], str)
+                    for row in parsed
+                )
+            ):
+                return [CheckResult(passed=row[0], exit_code=row[1], output=row[2]) for row in parsed]
+    except (subprocess.SubprocessError, OSError, ValueError):
+        pass
+
+    return [
+        run_checker(
+            checker_path, phase, payload, candidate,
+            timeout=min(timeout, 30), compile_timeout=compile_timeout,
+            include_input=include_input, executor=executor,
+        )
+        for phase, payload, candidate, include_input in jobs
+    ]
+
+
 def _driver_check(checker_path: Path, phase: str, case: dict[str, Any], output: str, timeout: float,
                   executor: Executor) -> CheckResult:
     """The factory path: CHECK_DRIVER decides, on the same staged files the data gates use."""

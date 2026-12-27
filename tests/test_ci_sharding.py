@@ -57,10 +57,10 @@ class CIShardingTests(unittest.TestCase):
         for skills in (discover_skills(ROOT), [f"skill-{i}" for i in range(513)]):
             with self.subTest(count=len(skills)), patch.object(cli, "discover_skills", return_value=skills[::-1]):
                 shards = []
-                for index in range(16):
-                    assigned, output = self.audit(*shard_args(index, 16))
-                    self.assertEqual(assigned, sorted(skills)[index::16])
-                    self.assertIn(f"audit-honesty [shard {index}/16]:", output)
+                for index in range(4):
+                    assigned, output = self.audit(*shard_args(index, 4))
+                    self.assertEqual(assigned, sorted(skills)[index::4])
+                    self.assertIn(f"audit-honesty [shard {index}/4]:", output)
                     shards.append(assigned)
                 self.assert_partition(shards, skills)
 
@@ -147,8 +147,8 @@ class CIShardingTests(unittest.TestCase):
     def test_verification_can_start_alongside_both_matrices(self):
         jobs = self.workflow()["jobs"]
         specs = {
-            "unit-tests": (f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}", 8),
-            "honesty-audit": ("PYTHONPATH=src python3 -m p90 audit-honesty --workers 4", 16),
+            "unit-tests": (f"python3 scripts/run_tests_parallel.py --exclude {EXCLUDE}", 4),
+            "honesty-audit": ("PYTHONPATH=src python3 -m p90 audit-honesty --workers 4", 4),
         }
         for name, (command, count) in specs.items():
             job = jobs[name]

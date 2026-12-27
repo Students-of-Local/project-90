@@ -55,7 +55,9 @@ from p90.schema import (
     resolve_bare_output_schema,
     resolve_skill_dir,
 )
-from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_renderer
+from p90.script_runner import is_frozen_legacy_checker, is_frozen_legacy_renderer, run_checker, run_checker_batch, run_renderer
+
+_DEFAULT_RUN_CHECKER = run_checker
 from p90.security import ScanReport, scan_path
 
 _CRASH_MARKERS = ("Traceback (most recent call last):", "panic:", "panicked at")
@@ -1279,8 +1281,23 @@ def _audit_checker(
     probes_run = 0
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
-        with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
-            res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor), jobs))
+        if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
+            chunk_size = max(1, (len(jobs) + _MAX_WORKERS - 1) // _MAX_WORKERS)
+            chunks = [jobs[i:i + chunk_size] for i in range(0, len(jobs), chunk_size)]
+
+            def _run_chunk(chunk: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
+                batch_in = [(j[2], j[1], j[4], reads_input if j[2] == "runtime" else True) for j in chunk]
+                try:
+                    results = run_checker_batch(spec.checker_path, batch_in, executor=executor)
+                    return [(r.passed, r.exit_code, r.output, None) for r in results]
+                except _EXEC_ERRORS:
+                    return [_run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor) for j in chunk]
+
+            with ThreadPoolExecutor(max_workers=min(_MAX_WORKERS, len(chunks))) as pool:
+                res = [item for sub in pool.map(_run_chunk, chunks) for item in sub]
+        else:
+            with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
+                res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor), jobs))
         # Runtime output reaches the student, so the held-out text scan reads all of it.
         seen.extend(_Seen(f"{label} ({probe})", case.get("input"), cand, r[2]) for (label, case, phase, probe, cand), r in zip(jobs, res) if phase == "runtime")
         return res

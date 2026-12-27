@@ -1130,7 +1130,10 @@ def build_site(
     if previous is not None and previous.get("build_id") == catalog["build_id"] and previous.get("generated_utc"):
         catalog["generated_utc"] = previous["generated_utc"]
     status = build_status(base, catalog=catalog, git_sha=git_sha)
-    out_json.write_text(json.dumps(catalog, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    out_json.write_text(
+        json.dumps(compact_catalog_for_disk(catalog), ensure_ascii=False, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
     out_status = site_dir / "status.json"
     out_status.write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     stamp_site_assets(base, site_dir, catalog, as_of_utc=data_as_of(status["latest_results"]))
@@ -1366,11 +1369,134 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
     return catalog
 
 
+def compact_catalog_for_disk(catalog: dict[str, Any]) -> dict[str, Any]:
+    """Deduplicate per-skill evidence/URLs/safety_note/tags/defaults on task rows already stored in monorepo_skills."""
+    by_id = {s["id"]: s for s in catalog.get("monorepo_skills", []) if isinstance(s, dict) and s.get("id")}
+    if not by_id:
+        return catalog
+    compact_skills: list[dict[str, Any]] = []
+    for row in catalog.get("skills", []):
+        entry = dict(row)
+        sid = entry.get("fulfilled_by_skill") or (entry.get("id") if entry.get("status") == "draft" else None)
+        srec = by_id.get(sid) if sid else None
+        if srec is not None:
+            for k in ("evidence", "safety_note", "skill_path", "skill_url"):
+                entry.pop(k, None)
+            if entry.get("p90_certified"):
+                srec_tags = set(srec.get("tags", []))
+                if srec_tags and isinstance(entry.get("tags"), list):
+                    own_tags = [t for t in entry["tags"] if t not in srec_tags]
+                    if own_tags:
+                        entry["tags"] = own_tags
+                    else:
+                        entry.pop("tags", None)
+                if entry.get("status") == "fulfilled":
+                    entry.pop("status", None)
+                if entry.get("tested") is True:
+                    entry.pop("tested", None)
+                if entry.get("security_scanned") == srec.get("security_scanned"):
+                    entry.pop("security_scanned", None)
+        if entry.get("scope") == entry.get("title"):
+            entry.pop("scope", None)
+        if entry.get("official") is True:
+            entry.pop("official", None)
+        if entry.get("lfm3_head") == "LFM3-1.7B":
+            entry.pop("lfm3_head", None)
+        if entry.get("preferred_script_lang") == "rust":
+            entry.pop("preferred_script_lang", None)
+        for k in ("external_repo", "fulfilled_by_skill", "skill_path", "skill_url", "evidence"):
+            if k in entry and entry[k] is None:
+                entry.pop(k, None)
+        compact_skills.append(entry)
+    return {**catalog, "skills": compact_skills}
+
+
+def hydrate_catalog(catalog: dict[str, Any]) -> dict[str, Any]:
+    """Restore deduplicated per-skill fields and defaults on task rows from monorepo_skills in O(N)."""
+    by_id = {s["id"]: s for s in catalog.get("monorepo_skills", []) if isinstance(s, dict) and s.get("id")}
+    for entry in catalog.get("skills", []):
+        if "scope" not in entry:
+            entry["scope"] = entry.get("title", entry.get("id", ""))
+        if "official" not in entry:
+            entry["official"] = True
+        if "lfm3_head" not in entry:
+            entry["lfm3_head"] = "LFM3-1.7B"
+        if "preferred_script_lang" not in entry:
+            entry["preferred_script_lang"] = "rust"
+        if "external_repo" not in entry:
+            entry["external_repo"] = None
+        if "fulfilled_by_skill" not in entry:
+            entry["fulfilled_by_skill"] = None
+        sid = entry.get("fulfilled_by_skill") or (entry.get("id") if entry.get("status") == "draft" else None)
+        srec = by_id.get(sid) if sid else None
+        if entry.get("p90_certified"):
+            if "status" not in entry:
+                entry["status"] = "fulfilled"
+            if "tested" not in entry:
+                entry["tested"] = True
+        if srec is not None:
+            if "evidence" not in entry:
+                entry["evidence"] = srec.get("evidence")
+            if "skill_path" not in entry:
+                entry["skill_path"] = srec.get("skill_path")
+            if "skill_url" not in entry:
+                entry["skill_url"] = srec.get("skill_url")
+            if "security_scanned" not in entry:
+                entry["security_scanned"] = srec.get("security_scanned", False)
+            if entry.get("p90_certified"):
+                if "safety_note" not in entry and "safety_note" in srec:
+                    entry["safety_note"] = srec["safety_note"]
+                srec_tags = srec.get("tags", [])
+                if srec_tags:
+                    entry["tags"] = sorted(set(entry.get("tags", [])) | set(srec_tags))
+        else:
+            for k in ("skill_path", "skill_url", "evidence"):
+                if k not in entry:
+                    entry[k] = None
+        if "tags" not in entry:
+            entry["tags"] = []
+    return catalog
+
+
+def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
+    if not catalog_path.is_file():
+        return False
+    try:
+        cat_mtime = catalog_path.stat().st_mtime
+        for rel in ("registry/tasks.json", "registry/domains", "skills", "results"):
+            p = root / rel
+            if not p.exists():
+                continue
+            if p.stat().st_mtime > cat_mtime:
+                return False
+            if p.is_dir() and rel == "registry/domains":
+                for child in p.glob("*.json"):
+                    if child.stat().st_mtime > cat_mtime:
+                        return False
+    except OSError:
+        return False
+    return True
+
+
+def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dict[str, Any]:
+    """Load and hydrate site/catalog.json when fresh, falling back to build_catalog(root)."""
+    base = root or repo_root()
+    cat_path = base / "site" / "catalog.json"
+    if not rebuild and _catalog_cache_fresh(base, cat_path):
+        try:
+            loaded = json.loads(cat_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("skills"), list) and "stats" in loaded:
+                return hydrate_catalog(loaded)
+        except (OSError, ValueError):
+            pass
+    return build_catalog(base)
+
+
 def fetch_remote_catalog(url: str = DEFAULT_REMOTE_CATALOG_URL, timeout: int = 15) -> dict[str, Any]:
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "project-90-cli"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+            return hydrate_catalog(json.loads(resp.read().decode("utf-8")))
     except (urllib.error.HTTPError, urllib.error.URLError) as exc:
         raise RuntimeError(f"Could not fetch remote P90 catalog from {url}: {exc}") from exc
 
@@ -1388,6 +1514,7 @@ def search_catalog(
     limit: int = 10,
 ) -> list[dict[str, Any]]:
     """Rank P90 canonical tasks by relevance; fulfilled P90 Certified matches get top priority."""
+    hydrate_catalog(catalog)
     q = query.strip().lower()
     q_tokens = _tokenize(q)
     scored: list[tuple[float, dict[str, Any]]] = []

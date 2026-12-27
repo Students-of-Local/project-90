@@ -18,8 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from p90.runner import run_checker  # noqa: E402
 from p90.schema import load_jsonl  # noqa: E402
+from p90.script_runner import run_checker_batch  # noqa: E402
 
 REPLAY_SHARDS = 8
 
@@ -39,38 +39,45 @@ class EvidenceReplay(unittest.TestCase):
         # Only replay saved outputs concurrently. Each checker runs in its own
         # staged subprocess. Preserve trial order for assertions and diagnostics.
         pool = self.enterContext(ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)))
-        for skill in skills:
+        def _replay_one(skill: Path) -> list[tuple[str, str, dict, bool, str]]:
+            cases = {
+                str(case["id"]): case
+                for case in load_jsonl(skill / "evals" / "heldout.jsonl")
+            }
+            checker = skill / "scripts" / "check.py"
+            meta: list[tuple[str, dict]] = []
+            batch_jobs: list[tuple[str, dict, str, bool]] = []
+            for mode in ("bare", "bare_schema", "distilled"):
+                path = ROOT / "results" / skill.name / f"heldout_{mode}.json"
+                if not path.is_file():
+                    continue
+                evidence = json.loads(path.read_text(encoding="utf-8"))
+                for trial in evidence.get("trials", []):
+                    case = cases.get(str(trial.get("case_id")))
+                    if case is None:
+                        raise AssertionError(
+                            f"{skill.name}/{mode}: trial for an unknown case {trial.get('case_id')!r}"
+                        )
+                    meta.append((mode, trial))
+                    batch_jobs.append(("grade", case, trial.get("final_output") or "", True))
+            if not batch_jobs:
+                return []
+            results = run_checker_batch(checker, batch_jobs, timeout=max(60.0, 0.25 * len(batch_jobs)))
+            return [
+                (skill.name, mode, trial, replay.passed, replay.output)
+                for (mode, trial), replay in zip(meta, results)
+            ]
+
+        for skill, rows in zip(skills, pool.map(_replay_one, skills)):
             with self.subTest(skill=skill.name):
-                cases = {
-                    str(case["id"]): case
-                    for case in load_jsonl(skill / "evals" / "heldout.jsonl")
-                }
-                checker = skill / "scripts" / "check.py"
-                for mode in ("bare", "bare_schema", "distilled"):
-                    path = ROOT / "results" / skill.name / f"heldout_{mode}.json"
-                    if not path.is_file():
-                        continue
-                    evidence = json.loads(path.read_text(encoding="utf-8"))
-                    jobs = []
-                    for trial in evidence.get("trials", []):
-                        case = cases.get(str(trial.get("case_id")))
-                        self.assertIsNotNone(
-                            case,
-                            f"{skill.name}/{mode}: trial for an unknown case {trial.get('case_id')!r}",
-                        )
-                        job = pool.submit(
-                            run_checker, checker, "grade", case, trial.get("final_output") or ""
-                        )
-                        jobs.append((trial, job))
-                    for trial, job in jobs:
-                        replay = job.result()
-                        self.assertIs(
-                            replay.passed,
-                            trial.get("grade_passed"),
-                            f"{skill.name}/{mode}/{trial.get('case_id')}: recorded grade_passed={trial.get('grade_passed')} "
-                            f"but the checker says {replay.passed}: {replay.output}",
-                        )
-                        checked += 1
+                for sname, mode, trial, passed, out in rows:
+                    self.assertIs(
+                        passed,
+                        trial.get("grade_passed"),
+                        f"{sname}/{mode}/{trial.get('case_id')}: recorded grade_passed={trial.get('grade_passed')} "
+                        f"but the checker says {passed}: {out}",
+                    )
+                    checked += 1
         self.assertGreater(checked, 0, f"shard {shard_index}/{REPLAY_SHARDS} replayed zero trials")
 
     def test_shards_partition_every_skill(self) -> None:
