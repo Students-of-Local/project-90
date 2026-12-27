@@ -258,7 +258,7 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
     expected = skill_evidence_hashes(spec)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
     mode_used = evidence.get("mode")
-    pre_applies = mode_used is None or mode_used in {"distilled", "hybrid"}
+    pre_applies = mode_used is None or (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"})
     if (pre_applies and "preprocessors" in expected) or recorded.get("preprocessors") is not None:
         keys.append("preprocessors")
     if (pre_applies and "builtin_preprocessor_sha256" in expected) or recorded.get("builtin_preprocessor_sha256") is not None:

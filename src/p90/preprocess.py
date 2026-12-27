@@ -25,35 +25,35 @@ from p90.schema import (
     resolve_eval_asset,
 )
 
-# Regexes for deterministic anchor extraction (linear-time, ReDoS-safe)
-_HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b")
+# Regexes for deterministic anchor extraction (linear-time, ReDoS-safe, ASCII digits)
+_HEX_COLOR_RE = re.compile(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b", re.ASCII)
 _CURRENCY_RE = re.compile(
     r"(?<![0-9.])(?:(-)\s*(?:\$\s*|\bUSD\s*|\bRM\s*)|(?<![A-Za-z-])(?:\$\s*|\bUSD\s*|\bRM\s*)(-)?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![0-9A-Za-z]|,\d|\.\d)",
-    re.I,
+    re.I | re.ASCII,
 )
 _DECIMAL_AMOUNT_RE = re.compile(
     r"(?:(?<![0-9.,])(-)\s*(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)?|"
     r"(?<![A-Za-z0-9.,-])(?:\$\s*|€\s*|£\s*|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*)(-)?|"
     r"(?<![A-Za-z0-9.,-]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
-    re.I,
+    re.I | re.ASCII,
 )
-_HOSTNAME_RE = re.compile(
-    r"(?<![A-Za-z0-9@._-])(?:https?://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co))(?![A-Za-z0-9.-])",
-    re.I,
+_HOSTNAME_FULL_RE = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co)",
+    re.I | re.ASCII,
 )
 _DATE_RE = re.compile(
     r"\b(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}"
     r"|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{2,4}"
     r"|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4})\b",
-    re.I,
+    re.I | re.ASCII,
 )
-_CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b")
-_CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b")
-_INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b")
+_CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4})\b", re.ASCII)
+_CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b", re.ASCII)
+_INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b", re.ASCII)
 _UNIT_NUM_RE = re.compile(
-    r"(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
-    re.I,
+    r"(?:(?<![0-9.,])(-)|(?<![A-Za-z0-9.,-]))(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
+    re.I | re.ASCII,
 )
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
 _TOTAL_LINE_KW_RE = re.compile(
@@ -201,6 +201,12 @@ def _open_bounded_rgb(path: Path) -> Any:
                     f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_PNG_PIXELS} pixel limit."
                 )
             img = ImageOps.exif_transpose(raw)
+            if img.mode.startswith("I;16") or img.mode == "I":
+                import numpy as np
+
+                arr16 = np.asarray(img, dtype=np.int64)
+                scaled = np.clip((arr16 + 128) // 257, 0, 255).astype(np.uint8)
+                img = Image.fromarray(scaled, mode="L")
             if img.mode in ("RGBA", "LA", "PA") or (img.mode in ("P", "L", "RGB") and "transparency" in img.info):
                 rgba = img.convert("RGBA")
                 bg = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
@@ -723,9 +729,8 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
     env = _clean_env(staging_dir)
     try:
         from PIL import Image, ImageFilter, ImageOps
-        has_pil = True
-    except ImportError:
-        has_pil = False
+    except ImportError as exc:
+        raise RuntimeError("ocr_tesseract requires Pillow for deterministic image preparation.") from exc
 
     work_dir = (staging_dir / "ocr_prep") if staging_dir is not None else None
     if work_dir is not None:
@@ -735,7 +740,7 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
     for idx, path in enumerate(image_paths, start=1):
         _assert_image_bounds(path)
         prep_path = path
-        if has_pil and work_dir is not None:
+        if work_dir is not None:
             gray = ImageOps.autocontrast(_open_bounded_rgb(path).convert("L"), cutoff=1)
             w, h = gray.size
             if max(w, h) < 1400:
@@ -951,21 +956,36 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
 
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
-        whole_u = m.group(1).replace(",", "")
-        frac_u = m.group(2)
-        val_u = f"{whole_u}.{frac_u}" if frac_u is not None else whole_u
-        unit = (m.group(3) or m.group(4) or "").lower()
+        sign_u = "-" if m.group(1) else ""
+        whole_u = m.group(2).replace(",", "")
+        frac_u = m.group(3)
+        val_u = f"{sign_u}{whole_u}.{frac_u}" if frac_u is not None else f"{sign_u}{whole_u}"
+        unit = (m.group(4) or m.group(5) or "").lower()
         unit_nums.append({"value": val_u, "unit": unit})
         if len(unit_nums) >= 20:
             break
 
+    import urllib.parse
+
     hostnames: list[str] = []
     seen_hosts: set[str] = set()
-    for m in _HOSTNAME_RE.finditer(input_text):
-        h = m.group(1).lower()
-        if h not in seen_hosts:
-            seen_hosts.add(h)
-            hostnames.append(h)
+    for raw_tok in input_text.split():
+        tok = raw_tok.strip("()[]{}<>\"'`,;:!?")
+        if not tok:
+            continue
+        low_tok = tok.lower()
+        cand_host: str | None = None
+        if low_tok.startswith(("http://", "https://")):
+            try:
+                parsed_u = urllib.parse.urlsplit(tok.rstrip(".,;:!?)]}"))
+                cand_host = (parsed_u.hostname or "").rstrip(".").lower()
+            except ValueError:
+                cand_host = None
+        elif "@" not in tok and "/" not in tok:
+            cand_host = tok.rstrip(".").lower()
+        if cand_host and _HOSTNAME_FULL_RE.fullmatch(cand_host) and cand_host not in seen_hosts:
+            seen_hosts.add(cand_host)
+            hostnames.append(cand_host)
             if len(hostnames) >= 15:
                 break
 

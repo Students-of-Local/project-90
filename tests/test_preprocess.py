@@ -130,8 +130,10 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         text = (
             "Please build a poster for March 14, 2026 using #1F4E79 and #f90. "
             "Total budget is $1,250.50 (refund -$42.50, spaced -$ 10.25, credit $-5.00), "
-            "width 1,200 px, size 24 in at 300 dpi, margin 5%, range A1:D12 on Summary!B4 (never A0). "
-            "Deploy at https://portal.riverbend.org and api.riverbend.org (ignore https://example.com.au and https://portal.example.com.invalid/path)."
+            "width 1,200 px, left offset -12 px, tracking -5%, size 24 in at 300 dpi, margin 5%, "
+            "range A1:D12 on Summary!B4 (never A0). "
+            "Deploy at https://example.com. Also https://trusted.com@portal.riverbend.org/login and api.riverbend.org "
+            "(ignore https://example.com.au and https://portal.example.com.invalid/path and user@ignored.com)."
         )
         anchors = extract_text_anchors(text)
         self.assertEqual(anchors["hex_colors"], ["#1F4E79", "#F90"])
@@ -142,10 +144,19 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertIn("B4", anchors["cell_refs"])
         self.assertIn("A0", anchors["invalid_cell_refs"])
         self.assertIn("Summary", anchors["sheet_names"])
-        self.assertEqual(anchors["hostnames"], ["portal.riverbend.org", "api.riverbend.org"])
+        self.assertEqual(anchors["hostnames"], ["example.com", "portal.riverbend.org", "api.riverbend.org"])
         self.assertTrue(any(u["unit"] == "px" and u["value"] == "1200" for u in anchors["unit_numbers"]))
+        self.assertTrue(any(u["unit"] == "px" and u["value"] == "-12" for u in anchors["unit_numbers"]))
+        self.assertTrue(any(u["unit"] == "%" and u["value"] == "-5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
+
+        # Arabic-Indic digit flood stays strictly linear-time (re.ASCII)
+        import time
+        t0 = time.monotonic()
+        flood_anchors = extract_text_anchors("\u0661" * 20000)
+        self.assertLess(time.monotonic() - t0, 0.5)
+        self.assertEqual(flood_anchors["unit_numbers"], [])
 
         # OCR candidates handle unsigned, attached negative (TOTAL-42.50 / TOTAL-$42.50), and spaced negative amounts
         ocr = _extract_ocr_candidates([
@@ -202,13 +213,15 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             "        return ['FIX: output must be valid JSON']\n"
             "    if not isinstance(data, dict) or 'tone' not in data:\n"
             "        return ['FIX: JSON must include tone']\n"
-            "    if isinstance(facts, dict) and 'image_stats' in facts:\n"
+            "    if inp.strip():\n"
+            "        if not (isinstance(facts, dict) and 'image_stats' in facts):\n"
+            "            return ['FIX: runtime requires preprocessed image_stats facts']\n"
             "        imgs = facts['image_stats'].get('images') or []\n"
             "        if imgs and data['tone'] != imgs[0]['tone']:\n"
             "            return ['FIX: tone must match measured image_stats tone']\n"
             "    return []\n"
             "def check_grade(case, output):\n"
-            "    errs = check_runtime(case.get('input', ''), output)\n"
+            "    errs = check_runtime('', output)\n"
             "    if errs:\n"
             "        return errs\n"
             "    return [] if json.loads(output) == case['expected'] else ['FIX: tone mismatch']\n"
@@ -343,7 +356,29 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ihdr_2x2 = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
             bomb_2x2 = root / "bomb_2x2.png"
             bomb_2x2.write_bytes(b"\x89PNG\r\n\x1a\n" + _mk_chunk(b"IHDR", ihdr_2x2) + _mk_chunk(b"IDAT", zlib.compress(b"\x00" * 65536)) + _mk_chunk(b"IEND", b""))
-            self.assertIsNone(_pure_python_png_stats(bomb_2x2))
+            seen_max_lengths: list[int] = []
+            real_decompressobj = zlib.decompressobj
+
+            class _SpyDecomp:
+                def __init__(self) -> None:
+                    self._inner = real_decompressobj()
+
+                def decompress(self, data: bytes, max_length: int = 0) -> bytes:
+                    seen_max_lengths.append(max_length)
+                    return self._inner.decompress(data, max_length)
+
+                @property
+                def eof(self) -> bool:
+                    return self._inner.eof
+
+                @property
+                def unconsumed_tail(self) -> bytes:
+                    return self._inner.unconsumed_tail
+
+            with mock.patch("zlib.decompressobj", side_effect=_SpyDecomp):
+                self.assertIsNone(_pure_python_png_stats(bomb_2x2))
+            # 2x2 RGB: expected_len = 2 * (2*3 + 1) = 14 -> max_length must be bounded to 15
+            self.assertEqual(seen_max_lengths, [15])
 
             # 3. Corrupt IHDR CRC32, missing IEND, EXIF chunk, oversized indexed tRNS, and corrupt tRNS CRC fail closed
             idat_2x2 = zlib.compress(b"\x00" + b"\xff" * 6 + b"\x00" + b"\xff" * 6)
@@ -502,6 +537,23 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertFalse(stats_pil["images"][2]["is_unreadable_blank"])
             self.assertEqual(stats_pil["images"][2]["tone"], "light")
 
+            # 16-bit grayscale PNG with dark pixels (1024/65535) stays dark after scaling (never clipped to 255)
+            rows_16 = bytearray()
+            for _ in range(16):
+                rows_16.append(0)
+                for _ in range(16):
+                    rows_16.extend(struct.pack(">H", 1024))
+            png16 = root / "dark16.png"
+            png16.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 16, 16, 16, 0, 0, 0, 0))
+                + _mk_chunk(b"IDAT", zlib.compress(bytes(rows_16)))
+                + _mk_chunk(b"IEND", b"")
+            )
+            st16 = _extract_image_stats([png16])
+            self.assertEqual(st16["images"][0]["tone"], "dark")
+            self.assertLess(st16["images"][0]["mean_luma"], 10.0)
+
     def test_tesseract_tsv_qr_xml_prompt_budget_and_provenance(self) -> None:
         # 1. Malformed TSV never leaks receipt text in exception message
         hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
@@ -540,9 +592,11 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(hashes["preprocessors"], ["text_extract"])
             self.assertEqual(len(hashes["builtin_preprocessor_sha256"]), 64)
             self.assertEqual(provenance_reasons("prov-skill", {"mode": "distilled", "provenance": hashes}, spec), [])
-            # Bare baseline evidence without preprocessor keys stays valid even when skill declares preprocessors
+            # Bare baseline evidence without preprocessor keys stays valid even when skill declares preprocessors,
+            # and unhashable mode (e.g. list) never raises TypeError
             bare_hashes = {k: v for k, v in hashes.items() if k not in ("preprocessors", "builtin_preprocessor_sha256")}
             self.assertEqual(provenance_reasons("prov-skill", {"mode": "bare", "provenance": bare_hashes}, spec), [])
+            self.assertEqual(provenance_reasons("prov-skill", {"mode": [], "provenance": hashes}, spec), [])
             bad_pre = dict(hashes)
             bad_pre["preprocessors"] = ["image_stats"]
             self.assertTrue(any("preprocessors" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_pre}, spec)))

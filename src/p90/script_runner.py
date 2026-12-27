@@ -39,7 +39,6 @@ class CheckResult:
     passed: bool
     output: str
     exit_code: int
-    stderr: str = ""
 
     @property
     def returncode(self) -> int:
