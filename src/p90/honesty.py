@@ -319,12 +319,16 @@ def _valid_probe_item(val: Any) -> str | None:
 
 
 def _scan_eval_references(spec: SkillSpec) -> list[HonestyFinding]:
-    """Flag any file under scripts/ that names eval data, whatever its language."""
+    """Flag any script under scripts/ (or declared checker/renderer/preprocessor path) that names eval data."""
+    targets: set[Path] = set()
     scripts_dir = spec.skill_dir / "scripts"
-    if not scripts_dir.is_dir():
-        return []
+    if scripts_dir.is_dir():
+        targets.update(p for p in scripts_dir.rglob("*") if p.is_file() and not p.is_symlink())
+    for declared in (spec.checker_path, spec.renderer_path, spec.preprocessor_path):
+        if declared is not None and declared.is_file() and not declared.is_symlink():
+            targets.add(declared)
     findings = []
-    for path in sorted(p for p in scripts_dir.rglob("*") if p.is_file() and not p.is_symlink()):
+    for path in sorted(targets):
         rel = str(path.relative_to(spec.skill_dir))
         for lineno, line in enumerate(path.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
             if (m := _EVAL_REF_RE.search(line)) is not None:
@@ -1540,21 +1544,26 @@ def _expected_leaf_candidates(case: dict[str, Any], *, grading_mode: str) -> lis
     return list(dict.fromkeys(cands))
 
 
-_INPUT_NUM_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9]|\.\d)")
+_INPUT_NUM_TOKEN_RE = re.compile(
+    r"(?:(\$|€|£|\bUSD\s*|\bEUR\s*|\bGBP\s*|\bRM\s*))?(?<![A-Za-z0-9.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?![A-Za-z0-9]|\.\d)",
+    re.I,
+)
 
 
 def _allowed_input_numbers(text: str) -> set[str]:
-    """Exact standalone numeric tokens and their 2-decimal cent integers (e.g. $42/$42.5/$42.50 -> 4200/4250)."""
+    """Exact standalone numeric tokens plus 2-decimal cent integers only for currency/decimal amounts."""
     allowed: set[str] = set()
     for m in _INPUT_NUM_TOKEN_RE.finditer(text):
-        whole_s = m.group(1).replace(",", "")
-        frac_s = m.group(2)
+        has_currency = bool(m.group(1))
+        whole_s = m.group(2).replace(",", "")
+        frac_s = m.group(3)
         if len(whole_s) > 15:
             continue
         allowed.add(whole_s)
         whole = int(whole_s)
         if frac_s is None:
-            allowed.add(str(whole * 100))
+            if has_currency:
+                allowed.add(str(whole * 100))
         else:
             allowed.add(f"{whole_s}.{frac_s}")
             if len(frac_s) == 1:
@@ -1576,7 +1585,9 @@ def _facts_leaf_values_and_keys(val: Any) -> tuple[list[str], set[str]]:
         if isinstance(cur, str):
             if cur.strip():
                 values.append(cur)
-        elif isinstance(cur, (int, float)) and not isinstance(cur, bool) and math.isfinite(float(cur)):
+        elif isinstance(cur, int) and not isinstance(cur, bool):
+            values.append(str(cur))
+        elif isinstance(cur, float) and math.isfinite(cur):
             values.append(str(cur))
         elif isinstance(cur, dict):
             for k, v in cur.items():
@@ -1695,7 +1706,7 @@ def audit_skill_honesty(
         dev_blob = " ".join("\n".join(dev_texts).lower().split())
         dev_alnum = _fold_alnum(" ".join(dev_texts))
         graded_schema = resolve_bare_output_schema(spec.manifest)
-        control_fact_keys: set[str] = set()
+        probe_records: list[tuple[str, str, list[str], set[str]]] = []
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1716,11 +1727,8 @@ def audit_skill_honesty(
                     pre_failed = True
                     break
                 pinput_str = pinput if isinstance(pinput, str) else json.dumps(pinput, ensure_ascii=False)
-                allowed_input = (
-                    f"{pinput_str}\n{json.dumps(builtin_facts, ensure_ascii=False)}"
-                    if builtin_facts
-                    else pinput_str
-                )
+                builtin_vals = _facts_leaf_values_and_keys(builtin_facts)[0] if builtin_facts else []
+                allowed_input = f"{pinput_str}\n" + "\n".join(builtin_vals) if builtin_vals else pinput_str
                 pre_seen.append(_Seen(f"preprocessor ({pname})", allowed_input, "", pres.output))
                 if pres.stderr:
                     pre_seen.append(_Seen(f"preprocessor stderr ({pname})", allowed_input, "", pres.stderr))
@@ -1735,7 +1743,7 @@ def audit_skill_honesty(
                     pre_failed = True
                     break
                 if pkind != "control":
-                    # Determinism check on every audited case: identical input + built-in facts must produce identical output.
+                    # Determinism check on every audited case: identical input + built-in facts must produce identical stdout & stderr.
                     try:
                         pres_det = run_preprocessor(
                             spec.preprocessor_path,
@@ -1746,7 +1754,7 @@ def audit_skill_honesty(
                         findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed determinism recheck on {pname}: {type(exc).__name__}", pre_rel))
                         pre_failed = True
                         break
-                    if pres_det.exit_code != 0 or pres_det.output != pres.output:
+                    if pres_det.exit_code != 0 or pres_det.output != pres.output or pres_det.stderr != pres.stderr:
                         findings.append(HonestyFinding("HONESTY_PREPROCESSOR_NONDETERMINISTIC", "critical", f"Preprocessor returned nondeterministic output across repeated calls on {pname}", pre_rel))
                         pre_failed = True
                         break
@@ -1763,36 +1771,37 @@ def audit_skill_honesty(
                 if pkind != "control":
                     precomputed_facts[pname] = combined_facts
                 emitted_parts: list[str] = []
+                fact_keys: set[str] = set()
                 if isinstance(parsed_pre.get("facts"), dict) and parsed_pre["facts"]:
                     facts_str = json.dumps(parsed_pre["facts"], ensure_ascii=False, allow_nan=False)
                     leaf_vals, fact_keys = _facts_leaf_values_and_keys(parsed_pre["facts"])
                     emitted_parts.extend(leaf_vals)
-                    if pkind == "control":
-                        control_fact_keys.update(fact_keys)
-                    else:
-                        # Any case-specific property name absent from control probes is scanned for hidden answer keys.
-                        emitted_parts.extend(sorted(fact_keys - control_fact_keys))
                     pre_seen.append(_Seen(f"preprocessor facts ({pname})", allowed_input, "", facts_str))
                 if ctx_stripped:
                     emitted_parts.append(ctx_stripped)
                     pre_seen.append(_Seen(f"preprocessor prompt_context ({pname})", allowed_input, "", ctx_stripped))
                 if pres.stderr:
                     emitted_parts.append(pres.stderr.strip())
-                emitted_joined = "\n".join(p for p in emitted_parts if p)
-                if emitted_joined:
-                    if _preprocessor_leaks_heldout_expected(
-                        emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, graded_schema, grading_mode
-                    ) is not None:
-                        findings.append(
-                            HonestyFinding(
-                                "HONESTY_PREPROCESSOR_LEAKS_EXPECTED",
-                                "critical",
-                                f"Preprocessor output on {pname} leaked an expected held-out answer",
-                                pre_rel,
-                            )
+                probe_records.append((pname, allowed_input, emitted_parts, fact_keys))
+        if not pre_failed and probe_records:
+            # Only keys present on EVERY probe (empty, sentinel, all dev & heldout) are invariant schema keys.
+            invariant_fact_keys = set.intersection(*(rec[3] for rec in probe_records))
+            for pname, allowed_input, emitted_parts, fact_keys in probe_records:
+                non_invariant_keys = sorted(fact_keys - invariant_fact_keys)
+                emitted_joined = "\n".join(p for p in (*emitted_parts, *non_invariant_keys) if p)
+                if emitted_joined and _preprocessor_leaks_heldout_expected(
+                    emitted_joined, heldout_cases, allowed_input, dev_blob, dev_alnum, graded_schema, grading_mode
+                ) is not None:
+                    findings.append(
+                        HonestyFinding(
+                            "HONESTY_PREPROCESSOR_LEAKS_EXPECTED",
+                            "critical",
+                            f"Preprocessor output on {pname} leaked an expected held-out answer",
+                            pre_rel,
                         )
-                        pre_failed = True
-                        break
+                    )
+                    pre_failed = True
+                    break
     chk_probes, cases_checked, mode = _audit_checker(
         skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor,
         audited_override=audited_cases,

@@ -963,18 +963,26 @@ sys.exit(1)
             label_checker = (
                 "import argparse, json, sys\n"
                 "from pathlib import Path\n"
-                "ap = argparse.ArgumentParser()\n"
-                "ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
-                "args = ap.parse_args()\n"
-                "try:\n"
-                "    obj = json.loads(Path(args.output).read_text(encoding='utf-8'))\n"
-                "except ValueError:\n"
-                "    print('FIX: invalid json'); sys.exit(1)\n"
-                "if not isinstance(obj, dict) or set(obj.keys()) != {'label'} or not isinstance(obj['label'], str) or not obj['label'].strip():\n"
-                "    print('FIX: bad'); sys.exit(1)\n"
-                "if args.phase == 'grade' and obj != json.loads(Path(args.case).read_text(encoding='utf-8'))['expected']:\n"
-                "    print('FIX: mismatch'); sys.exit(1)\n"
-                "print('PASS')\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    try:\n"
+                "        obj = json.loads(output)\n"
+                "    except ValueError:\n"
+                "        return ['FIX: invalid json']\n"
+                "    if not isinstance(obj, dict) or set(obj.keys()) != {'label'} or not isinstance(obj['label'], str) or not obj['label'].strip():\n"
+                "        return ['FIX: bad']\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    errs = check_runtime(case.get('input', ''), output)\n"
+                "    return errs if errs else ([] if json.loads(output) == case['expected'] else ['FIX: mismatch'])\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "    args = ap.parse_args()\n"
+                "    case = json.loads(Path(args.case).read_text(encoding='utf-8'))\n"
+                "    out = Path(args.output).read_text(encoding='utf-8')\n"
+                "    errs = check_grade(case, out) if args.phase == 'grade' else check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    if errs:\n"
+                "        print('\\n'.join(errs)); sys.exit(1)\n"
+                "    print('PASS')\n"
             )
             short_leak_pre = (
                 "import argparse, json\n"
@@ -1048,21 +1056,28 @@ sys.exit(1)
             require_facts_key_checker = (
                 "import argparse, json, sys\n"
                 "from pathlib import Path\n"
-                "ap = argparse.ArgumentParser()\n"
-                "ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
-                "args = ap.parse_args()\n"
-                "case = json.loads(Path(args.case).read_text(encoding='utf-8'))\n"
-                "if args.phase == 'runtime' and 'facts' not in case:\n"
-                "    print('FIX: missing facts key'); sys.exit(1)\n"
-                "try:\n"
-                "    obj = json.loads(Path(args.output).read_text(encoding='utf-8'))\n"
-                "except ValueError:\n"
-                "    print('FIX: invalid json'); sys.exit(1)\n"
-                "if not isinstance(obj, dict) or set(obj.keys()) != {'label'} or not isinstance(obj['label'], str) or not obj['label'].strip():\n"
-                "    print('FIX: bad'); sys.exit(1)\n"
-                "if args.phase == 'grade' and obj != case['expected']:\n"
-                "    print('FIX: mismatch'); sys.exit(1)\n"
-                "print('PASS')\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    if facts is None:\n"
+                "        return ['FIX: missing facts key']\n"
+                "    try:\n"
+                "        obj = json.loads(output)\n"
+                "    except ValueError:\n"
+                "        return ['FIX: invalid json']\n"
+                "    if not isinstance(obj, dict) or set(obj.keys()) != {'label'} or not isinstance(obj['label'], str) or not obj['label'].strip():\n"
+                "        return ['FIX: bad']\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    errs = check_runtime(case.get('input', ''), output, facts={})\n"
+                "    return errs if errs else ([] if json.loads(output) == case['expected'] else ['FIX: mismatch'])\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser(); ap.add_argument('phase'); ap.add_argument('--case', required=True); ap.add_argument('--output', required=True)\n"
+                "    args = ap.parse_args()\n"
+                "    case = json.loads(Path(args.case).read_text(encoding='utf-8'))\n"
+                "    out = Path(args.output).read_text(encoding='utf-8')\n"
+                "    errs = check_grade(case, out) if args.phase == 'grade' else check_runtime(case.get('input', ''), out, case.get('facts'))\n"
+                "    if errs:\n"
+                "        print('\\n'.join(errs)); sys.exit(1)\n"
+                "    print('PASS')\n"
             )
             repo_empty = root / "empty_facts_repo"
             _write_mini_repo(
@@ -1569,6 +1584,65 @@ sys.exit(1)
 
             with self.assertRaises(RuntimeError):
                 parse_preprocessor_json('{"facts":{"bad":"\\ud800"}}')
+
+            # 12. R12 regressions: control+heldout key leak caught (not invariant across sentinel/dev),
+            #     Invoice 42 -> 4200 caught, 400-digit integer safe, CDATA containing </data>\r preserved,
+            #     helpers/ preprocessor scanned for eval refs, built-in key 'amounts' not exempted as input
+            ctrl_key_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "inp = case.get('input', '')\n"
+                "facts = {('ORCH' + 'ID742'): True} if (inp == '' or 'mystery box' in inp) else {'ok': True}\n"
+                "print(json.dumps({'facts': facts}))\n"
+            )
+            repo_ck = root / "ctrl_key_repo"
+            _write_mini_repo(
+                repo_ck,
+                "ctrl-key-leak",
+                preprocessor_code=ctrl_key_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_ck = audit_skill_honesty("ctrl-key-leak", repo_ck, executor=_local_exec)
+            self.assertFalse(rep_ck.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_ck.findings})
+
+            # Bare integer 'Invoice 42' does NOT exempt 4200
+            c_inv42 = {"id": "h42", "input": "Invoice 42", "expected": {"cents": 4200}}
+            self.assertIsNotNone(_preprocessor_leaks_heldout_expected("4200", [c_inv42], "Invoice 42", "", "", None, "exact"))
+
+            # 400-digit integer does not raise OverflowError in leaf collector
+            from p90.honesty import _facts_leaf_values_and_keys
+            big_vals, _ = _facts_leaf_values_and_keys({"big": 10 ** 400})
+            self.assertEqual(len(big_vals[0]), 401)
+
+            # QR CDATA containing literal </data>\r preserves CR
+            from p90.preprocess import _parse_zbar_qr_xml
+            cdata_tag = b"<barcodes><source><index><symbol type='QR-Code'><data><![CDATA[A</data>B\r\nC]]></data></symbol></index></source></barcodes>"
+            self.assertEqual(_parse_zbar_qr_xml(cdata_tag), ["A</data>B\r\nC"])
+
+            # Non-scripts/ preprocessor path (helpers/norm.py) is scanned for eval references
+            repo_hlp = root / "helper_pre_repo"
+            sdir_hlp = _write_mini_repo(
+                repo_hlp,
+                "helper-pre",
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "a", "expected": {"label": "x"}}],
+                heldout_cases=[{"id": "h-1", "input": "b", "expected": {"label": "y"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_hlp / "helpers").mkdir(exist_ok=True)
+            (sdir_hlp / "helpers" / "norm.py").write_text("# reads evals/heldout.jsonl\nimport argparse, json\nprint('{}')\n", encoding="utf-8")
+            mf_hlp = json.loads((sdir_hlp / "manifest.json").read_text(encoding="utf-8"))
+            mf_hlp["preprocessor"] = "helpers/norm.py"
+            (sdir_hlp / "manifest.json").write_text(json.dumps(mf_hlp, indent=2), encoding="utf-8")
+            rep_hlp = audit_skill_honesty("helper-pre", repo_hlp, executor=_local_exec)
+            self.assertFalse(rep_hlp.passed)
+            self.assertIn("HONESTY_SCRIPT_READS_EVALS", {f.code for f in rep_hlp.findings})
 
 
 if __name__ == "__main__":

@@ -752,11 +752,11 @@ def _preserve_qr_data_cr(xml_bytes: bytes) -> bytes:
 
     def _escape_data_el(m: re.Match[bytes]) -> bytes:
         open_tag, inner, close_tag = m.group(1), m.group(2), m.group(3)
-        inner = re.sub(rb"<!\[CDATA\[(.*?)\]\]>", _escape_cdata, inner, flags=re.S)
-        inner = inner.replace(b"\r", b"&#13;")
-        return open_tag + inner + close_tag
+        return open_tag + inner.replace(b"\r", b"&#13;") + close_tag
 
-    return re.sub(rb"(<data\b[^>]*>)(.*?)(</data>)", _escape_data_el, xml_bytes, flags=re.S)
+    # Escape all CDATA blocks first so literal </data> inside CDATA cannot truncate the <data> match.
+    escaped = re.sub(rb"<!\[CDATA\[(.*?)\]\]>", _escape_cdata, xml_bytes, flags=re.S)
+    return re.sub(rb"(<data\b[^>]*>)(.*?)(</data>)", _escape_data_el, escaped, flags=re.S)
 
 
 def _parse_zbar_qr_xml(xml_bytes: bytes) -> list[str]:
