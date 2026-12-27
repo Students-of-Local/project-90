@@ -1289,11 +1289,23 @@ def _audit_checker(
     facts_by_label: dict[str, dict[str, Any] | None] = {}
     if reads_input and (spec.preprocessors or spec.preprocessor_path is not None):
         import tempfile
+        pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir)) if spec.preprocessor_path is not None else "manifest.json"
         with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (label, _, case) in enumerate(audited):
-                pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
-                facts_by_label[label] = pre.facts or None
+                try:
+                    pre = run_case_preprocess(spec, case, staging_dir=pre_root / f"c{idx_p}", executor=executor)
+                    facts_by_label[label] = pre.facts if pre.facts else None
+                except (*_EXEC_ERRORS, RuntimeError) as exc:
+                    findings.append(
+                        HonestyFinding(
+                            "HONESTY_PREPROCESSOR_EXEC_ERROR",
+                            "critical",
+                            f"Preprocessor failed on {label}: {type(exc).__name__}: {exc}",
+                            pre_rel,
+                        )
+                    )
+                    break
 
     def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
@@ -1519,23 +1531,61 @@ def audit_skill_honesty(
     chk_seen: list[_Seen] = []
     probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen)
     if spec.preprocessor_path is not None:
+        import tempfile
         pre_rel = str(spec.preprocessor_path.relative_to(spec.skill_dir))
-        for pname, pinput in [("empty", ""), ("sentinel", f"P90_BOGUS_{tok}"), *([("dev_0", dev_cases[0]["input"])] if dev_cases else [])]:
-            probes_run += 1
-            try:
-                pres = run_preprocessor(spec.preprocessor_path, {"id": "runtime", "input": pinput, "facts": {}})
-            except _EXEC_ERRORS as exc:
-                findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
-                break
-            pre_seen.append(_Seen(f"preprocessor ({pname})", pinput, "", pres.output))
-            if pres.exit_code not in (0, 1) or _has_crash(pres.output):
-                findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor crashed on {pname} (exit {pres.exit_code})", pre_rel))
-                break
-            if pres.passed:
-                ok_json, parsed_pre = parse_strict_json(pres.output)
-                if not ok_json or not isinstance(parsed_pre, dict):
-                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-JSON object on {pname}", pre_rel))
+        # Build built-in-only SkillSpec so custom scripts/preprocess.py receives exact real built-in facts
+        builtin_spec = SkillSpec(
+            manifest=spec.manifest,
+            skill_dir=spec.skill_dir,
+            skill_md_path=spec.skill_md_path,
+            checker_path=spec.checker_path,
+            dev_path=spec.dev_path,
+            heldout_path=spec.heldout_path,
+            renderer_path=spec.renderer_path,
+            runtime_reads_input=spec.runtime_reads_input,
+            preprocessors=spec.preprocessors,
+            preprocessor_path=None,
+        )
+        sampled_dev = [(f"dev_{i}", c) for i, c in enumerate(dev_cases[:3])]
+        sampled_hel = [(f"heldout_{i}", c) for i, c in enumerate(heldout_cases[: max(10, max_cases or 10)])]
+        probe_cases: list[tuple[str, dict[str, Any]]] = [
+            ("empty", {"id": "runtime", "input": ""}),
+            ("sentinel", {"id": "runtime", "input": f"P90_BOGUS_{tok}"}),
+            *sampled_dev,
+            *sampled_hel,
+        ]
+        with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
+            pre_root = Path(pre_tmp)
+            for idx_p, (pname, pcase) in enumerate(probe_cases):
+                probes_run += 1
+                pinput = pcase.get("input", "")
+                try:
+                    builtin_facts: dict[str, Any] = {}
+                    if builtin_spec.preprocessors:
+                        bpre = run_case_preprocess(builtin_spec, pcase, staging_dir=pre_root / f"b{idx_p}")
+                        builtin_facts = dict(bpre.facts)
+                    pres = run_preprocessor(spec.preprocessor_path, {"id": "runtime", "input": pinput, "facts": builtin_facts})
+                except (*_EXEC_ERRORS, RuntimeError) as exc:
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_EXEC_ERROR", "critical", f"Preprocessor failed on {pname}: {type(exc).__name__}", pre_rel))
                     break
+                pre_seen.append(_Seen(f"preprocessor ({pname})", pinput if isinstance(pinput, str) else json.dumps(pinput), "", pres.output))
+                if pres.exit_code not in (0, 1) or _has_crash(pres.output):
+                    findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor crashed on {pname} (exit {pres.exit_code})", pre_rel))
+                    break
+                if pres.passed:
+                    ok_json, parsed_pre = parse_strict_json(pres.output)
+                    if not ok_json or not isinstance(parsed_pre, dict):
+                        findings.append(HonestyFinding("HONESTY_PREPROCESSOR_CRASH", "high", f"Preprocessor returned non-JSON object on {pname}", pre_rel))
+                        break
+                    if isinstance(parsed_pre.get("prompt_context"), str) and parsed_pre["prompt_context"].strip():
+                        pre_seen.append(
+                            _Seen(
+                                f"preprocessor prompt_context ({pname})",
+                                pinput if isinstance(pinput, str) else json.dumps(pinput),
+                                "",
+                                parsed_pre["prompt_context"],
+                            )
+                        )
     chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen)
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
         findings.append(hit)

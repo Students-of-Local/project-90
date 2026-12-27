@@ -775,63 +775,6 @@ def _parser_words(parser: argparse.ArgumentParser) -> set[str]:
     return words
 
 
-def _cmd_fetch_photo(args: argparse.Namespace) -> int:
-    from p90.media import fetch_wikimedia_photo
-
-    attr = fetch_wikimedia_photo(args.query, Path(args.out), min_width=args.min_width, max_width=args.max_width)
-    if args.json:
-        print(json.dumps({
-            "title": attr.title,
-            "author": attr.author,
-            "license": attr.license_name,
-            "source_url": attr.description_url,
-            "width": attr.width,
-            "height": attr.height,
-            "local_path": str(attr.local_path),
-            "credits_path": str(attr.credits_path),
-        }, ensure_ascii=False, indent=2))
-    else:
-        print(f"Downloaded: {attr.local_path} ({attr.width}x{attr.height})")
-        print(f"License:    {attr.license_name} by {attr.author}")
-        print(f"Credits:    {attr.credits_path}")
-    return 0
-
-
-def _cmd_render_poster(args: argparse.Namespace) -> int:
-    from p90.media import download_user_photo_url, fetch_wikimedia_photo, render_poster_with_photo
-
-    spec_doc = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-    photo_path = Path(args.photo) if args.photo else None
-    out_dir = Path(args.out).resolve().parent
-    if args.photo_url:
-        photo_path = download_user_photo_url(args.photo_url, out_dir / "user_photo.jpg")
-        print(f"Downloaded user photo URL -> {photo_path}", file=sys.stderr)
-    elif args.fetch_photo:
-        attr = fetch_wikimedia_photo(args.fetch_photo, out_dir / "source_photo.jpg")
-        photo_path = attr.local_path
-        print(f"Fetched Public Domain photo: {attr.title} ({attr.license_name}) -> {attr.local_path}", file=sys.stderr)
-    svg = render_poster_with_photo(spec_doc, photo_path=photo_path)
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(svg, encoding="utf-8")
-    print(f"Wrote poster SVG: {out_path} ({len(svg)} bytes)")
-    return 0
-
-
-def _cmd_build_cad(args: argparse.Namespace) -> int:
-    from p90.cad import build_with_smoothstone
-
-    spec_doc = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-    res = build_with_smoothstone(spec_doc, Path(args.out_dir), request_text=args.request or "")
-    print(res.log)
-    if res.passed:
-        print(f"STL:   {res.stl_path}")
-        if res.views_png:
-            print(f"Views: {res.views_png}")
-        return 0
-    return 1
-
-
 def build_parser() -> argparse.ArgumentParser:
     ap = _RedactingParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -991,28 +934,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--config", default=None, help=cfg_help)
     p_rev.add_argument("--json", action="store_true")
     p_rev.set_defaults(func=_cmd_revoke)
-
-    p_fp = sub.add_parser("fetch-photo", help="Download a Public Domain / CC0 Wikimedia Commons photo and write credits.txt")
-    p_fp.add_argument("query", help="Photo search query (e.g. 'Quercus alba white oak tree')")
-    p_fp.add_argument("--out", required=True, help="Output image file path")
-    p_fp.add_argument("--min-width", type=int, default=640)
-    p_fp.add_argument("--max-width", type=int, default=1600)
-    p_fp.add_argument("--json", action="store_true")
-    p_fp.set_defaults(func=_cmd_fetch_photo)
-
-    p_rp = sub.add_parser("render-poster", help="Render an editorial-poster-studio spec with an optional local, URL, or Public Domain fetched photo")
-    p_rp.add_argument("--spec", required=True, help="Path to poster JSON spec")
-    p_rp.add_argument("--out", required=True, help="Output SVG path")
-    p_rp.add_argument("--photo", default=None, help="Optional local uploaded photo to embed or convert to true-color ASCII")
-    p_rp.add_argument("--photo-url", default=None, help="Optional direct photo URL shared by the user (any license)")
-    p_rp.add_argument("--fetch-photo", default=None, help="Optional Wikimedia Commons query (Public Domain / CC0 only)")
-    p_rp.set_defaults(func=_cmd_render_poster)
-
-    p_bc = sub.add_parser("build-cad", help="Compile a validated Smoothstone CAD recipe spec JSON into STL + views.png via `stone`")
-    p_bc.add_argument("--spec", required=True, help="Path to CAD recipe spec JSON")
-    p_bc.add_argument("--out-dir", required=True, help="Output Smoothstone job directory")
-    p_bc.add_argument("--request", default="", help="Optional original natural-language request")
-    p_bc.set_defaults(func=_cmd_build_cad)
 
     ap.command_names = frozenset(_parser_words(ap))
     return ap

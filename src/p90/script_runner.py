@@ -75,7 +75,7 @@ def runtime_case_payload(
     if not isinstance(include_input, bool):
         raise ValueError("include_input must be a boolean")
     out: dict[str, Any] = {"id": "runtime", "input": case["input"] if include_input else ""}
-    if include_input and facts:
+    if include_input and facts is not None:
         out["facts"] = facts
     return out
 
@@ -391,38 +391,6 @@ def run_checker(
         out_file.write_text(candidate_output, encoding="utf-8")
         cmd = [*cmd_prefix, phase, "--case", _arg(case_file, staging_dir, executor),
                "--output", _arg(out_file, staging_dir, executor)]
-        proc = _execute(cmd, staging_dir, timeout, executor)
-        combined = (proc.stdout or "").strip()
-        if proc.stderr:
-            stderr = proc.stderr.strip()
-            combined = f"{combined}\n{stderr}".strip() if combined else stderr
-        return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
-
-
-def run_preprocessor(
-    preprocessor_path: Path,
-    case_payload: dict[str, Any],
-    timeout: float = 15,
-    *,
-    compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
-    executor: Executor | None = None,
-) -> CheckResult:
-    """Invoke a skill's pure-Python preprocessor in an isolated staging dir.
-
-    Receives ONLY stripped runtime input + built-in facts (never expected/ground_truth/real id).
-    """
-    safe_payload = runtime_case_payload(
-        case_payload,
-        include_input=True,
-        facts=case_payload.get("facts") if isinstance(case_payload.get("facts"), dict) else None,
-    )
-    with tempfile.TemporaryDirectory(prefix="p90-preproc-") as tmp:
-        staging_dir = Path(tmp)
-        staged = _stage_script(preprocessor_path, staging_dir)
-        cmd_prefix = _command(staged, staging_dir, compile_timeout, executor)
-        case_file = staging_dir / "case.json"
-        case_file.write_text(json.dumps(safe_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        cmd = [*cmd_prefix, "--case", _arg(case_file, staging_dir, executor)]
         proc = _execute(cmd, staging_dir, timeout, executor)
         combined = (proc.stdout or "").strip()
         if proc.stderr:

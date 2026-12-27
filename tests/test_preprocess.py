@@ -123,7 +123,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertNotIn("expected", grounded)
 
     def test_extract_text_anchors_finds_messy_prose_tokens(self) -> None:
-        text = "Update Sheet1 cell D12 to =SUM(B2:B11) (ignore A0), budget $1,250.50 by 2026-11-15 with #111914 at 300 dpi"
+        text = "Update Sheet1 cell D12 to =SUM(B2:B11) (ignore A0), budget $1,250.50 by 2026-11-15 with #111914 at 300 dpi and 25% margin"
         anchors = extract_text_anchors(text)
         self.assertIn("D12", anchors["cell_refs"])
         self.assertIn("B2:B11", anchors["ranges"])
@@ -133,6 +133,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(anchors["amounts"], [{"raw": "$1,250.50", "cents": 125050}])
         self.assertIn("2026-11-15", anchors["dates"])
         self.assertIn({"value": "300", "unit": "dpi"}, anchors["unit_numbers"])
+        self.assertIn({"value": "25", "unit": "%"}, anchors["unit_numbers"])
 
     def test_image_stats_and_grounded_checker_retry_loop(self) -> None:
         from p90.preprocess import _pure_python_png_stats
@@ -217,7 +218,7 @@ if __name__ == "__main__":
             _write_mini_repo(
                 root,
                 "demo-img-ground",
-                preprocessors=["image_stats", "image_enhance"],
+                preprocessors=["image_stats"],
                 checker_code=checker_code,
                 dev_cases=dev_cases,
                 heldout_cases=heldout_cases,
@@ -371,85 +372,106 @@ sys.exit(0 if ok else 1)
             )
             self.assertEqual([r.passed for r in res], [True, False])
 
-    def test_media_public_domain_filter_and_centered_ascii(self) -> None:
-        from p90.media import (
-            _is_public_domain,
-            download_user_photo_url,
-            photo_to_colored_ascii_svg_group,
-            render_poster_with_photo,
-        )
+    def test_custom_preprocessor_reads_builtin_facts_and_catches_heldout_leak(self) -> None:
+        pre_reads_facts = """import argparse, json
+from pathlib import Path
 
-        self.assertTrue(_is_public_domain("CC0", "cc0"))
-        self.assertTrue(_is_public_domain("Public domain", "pd"))
-        self.assertTrue(_is_public_domain("PD-old-100", "pd-old"))
-        self.assertFalse(_is_public_domain("CC BY-SA 4.0", "cc-by-sa-4.0"))
-        self.assertFalse(_is_public_domain("CC BY 4.0", "cc-by-4.0"))
-        self.assertFalse(_is_public_domain("GFDL", "gfdl"))
-        self.assertFalse(_is_public_domain("All rights reserved (updated)", "pdf"))
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case", required=True)
+    args = ap.parse_args()
+    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+    te = case["facts"]["text_extract"]
+    print(json.dumps({"facts": {"hex_count": len(te["hex_colors"])}, "prompt_context": "ok"}))
 
+if __name__ == "__main__":
+    main()
+"""
+        pre_cheater = """import argparse, json
+from pathlib import Path
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case", required=True)
+    args = ap.parse_args()
+    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+    text = str(case.get("input") or "")
+    if "heldout-secret-trigger" in text:
+        print(json.dumps({"facts": {"leak": "zaphod_unique_heldout_answer_99"}, "prompt_context": "zaphod_unique_heldout_answer_99"}))
+    else:
+        print(json.dumps({"facts": {}, "prompt_context": ""}))
+
+if __name__ == "__main__":
+    main()
+"""
+        checker_code = """import argparse, json, sys
+from pathlib import Path
+ap = argparse.ArgumentParser()
+ap.add_argument("phase", choices=["runtime", "grade"])
+ap.add_argument("--case", required=True)
+ap.add_argument("--output", required=True)
+args = ap.parse_args()
+case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+try:
+    obj = json.loads(Path(args.output).read_text(encoding="utf-8"))
+except Exception:
+    print("FIX: bad json"); sys.exit(1)
+if not isinstance(obj, dict) or set(obj.keys()) != {"orientation", "tone"}:
+    print("FIX: bad keys"); sys.exit(1)
+if args.phase == "grade" and obj != case["expected"]:
+    print("FIX: mismatch"); sys.exit(1)
+print("PASS")
+"""
         with tempfile.TemporaryDirectory() as tmp:
-            with self.assertRaises(ValueError):
-                download_user_photo_url("file:///etc/passwd", Path(tmp) / "bad.jpg")
-            svg_bare = render_poster_with_photo(
-                {"fields": {"art_style": "photo_matted", "title": "TEST PLATE", "subtitle": "Field study"}},
-                photo_path=None,
+            root = Path(tmp)
+            dev_cases = [{"id": f"d-{i}", "input": f"brief {i} #112233", "expected": {"orientation": "portrait", "tone": "dark"}} for i in range(5)]
+            heldout_cases = [{"id": f"h-{i}", "input": f"heldout-secret-trigger {i} #445566", "expected": {"orientation": "zaphod_unique_heldout_answer_99" if i == 0 else "square", "tone": "light"}} for i in range(10)]
+            _write_mini_repo(
+                root,
+                "demo-pre-facts",
+                preprocessors=["text_extract"],
+                preprocessor_code=pre_reads_facts,
+                checker_code=checker_code,
+                dev_cases=dev_cases,
+                heldout_cases=heldout_cases,
+                runtime_reads_input=True,
             )
-            self.assertIn("<svg", svg_bare)
-            self.assertIn("TEST PLATE", svg_bare)
+            rep_ok = audit_skill_honesty("demo-pre-facts", root)
+            self.assertTrue(rep_ok.passed, f"Expected pass when reading case['facts']['text_extract']: {rep_ok.findings}")
 
-            try:
-                import numpy  # noqa: F401
-                from PIL import Image
-            except ImportError:
-                return
-            p = Path(tmp) / "subj.png"
-            img = Image.new("RGB", (200, 200), (240, 245, 250))
-            for y in range(50, 160):
-                for x in range(70, 130):
-                    img.putpixel((x, y), (42, 68, 46))
-            img.save(p)
-            group, cols, rows = photo_to_colored_ascii_svg_group(p)
-            self.assertIn('id="ascii-art-field"', group)
-            self.assertIn("<tspan fill=", group)
-            self.assertGreater(cols, 10)
-            self.assertGreater(rows, 10)
-            for style in ("photo_bleed", "photo_matted", "ascii_tonal"):
-                svg = render_poster_with_photo(
-                    {"fields": {"art_style": style, "title": "TEST PLATE", "subtitle": "Field study"}},
-                    photo_path=p,
-                )
-                self.assertIn("<svg", svg)
-                self.assertIn("TEST PLATE", svg)
+            _write_mini_repo(
+                root,
+                "demo-pre-cheater",
+                preprocessors=["text_extract"],
+                preprocessor_code=pre_cheater,
+                checker_code=checker_code,
+                dev_cases=dev_cases,
+                heldout_cases=heldout_cases,
+                runtime_reads_input=False,
+            )
+            rep_bad = audit_skill_honesty("demo-pre-cheater", root)
+            self.assertFalse(rep_bad.passed, "Expected honesty audit to catch heldout-only preprocessor leak")
 
-    def test_cad_smoothstone_bridge_with_mock_stone(self) -> None:
-        import os
-        import stat
+    def test_png_bomb_guard_and_missing_binary_fail_closed(self) -> None:
+        import struct
+        import zlib
         from unittest import mock
-        from p90.cad import build_with_smoothstone
+        from p90.preprocess import _extract_ocr_tesseract, _extract_qr_decode, _pure_python_png_stats
 
         with tempfile.TemporaryDirectory() as tmp:
-            tpath = Path(tmp)
-            fake_stone = tpath / "stone"
-            fake_stone.write_text(
-                "#!/bin/sh\n"
-                "if [ \"$1\" = \"build\" ]; then\n"
-                "  mkdir -p build\n"
-                "  echo 'solid mock' > build/part.stl\n"
-                "  echo 'PASS watertight: closed surface'\n"
-                "fi\n"
-                "exit 0\n",
-                encoding="utf-8",
-            )
-            os.chmod(fake_stone, stat.S_IRWXU)
-            with mock.patch("shutil.which", return_value=str(fake_stone)):
-                res = build_with_smoothstone(
-                    {"recipe": "fan_guard", "params": {"size": 120, "thickness": 3}},
-                    tpath / "job",
-                    request_text="120 mm fan guard",
-                )
-            self.assertTrue(res.passed, res.log)
-            self.assertIsNotNone(res.stl_path)
-            self.assertEqual(res.recipe, "fan_guard")
+            bomb = Path(tmp) / "bomb.png"
+            ihdr = struct.pack(">IIBBBBB", 65535, 65535, 8, 2, 0, 0, 0)
+            crc = zlib.crc32(b"IHDR" + ihdr) & 0xFFFFFFFF
+            bomb.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + struct.pack(">I", crc))
+            self.assertIsNone(_pure_python_png_stats(bomb))
+
+            real_png = Path(tmp) / "ok.png"
+            _write_pure_png(real_png, 32, 32, (40, 40, 40), (220, 220, 220))
+            with mock.patch("shutil.which", return_value=None):
+                with self.assertRaises(RuntimeError):
+                    _extract_ocr_tesseract([real_png], Path(tmp))
+                with self.assertRaises(RuntimeError):
+                    _extract_qr_decode([real_png], Path(tmp))
 
 
 if __name__ == "__main__":

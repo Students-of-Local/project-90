@@ -40,7 +40,7 @@ _CELL_RANGE_RE = re.compile(r"\b([A-Z]{1,3}[1-9]\d{0,4}):([A-Z]{1,3}[1-9]\d{0,4}
 _CELL_REF_RE = re.compile(r"\b([A-Z]{1,2}[1-9]\d{0,4})\b")
 _INVALID_CELL_REF_RE = re.compile(r"\b([A-Z]{1,3}0)\b")
 _UNIT_NUM_RE = re.compile(
-    r"\b(\d+(?:\.\d+)?)\s*(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m|%)\b",
+    r"\b(\d+(?:\.\d+)?)\s*(?:(dpi|ppi|px|mm|cm|in|inch|inches|pt|ft|m)\b|(%)(?=\s|$|[,.;:)\]}]))",
     re.I,
 )
 _SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
@@ -80,24 +80,33 @@ def _resolve_case_images(spec: SkillSpec, case: dict[str, Any]) -> list[Path]:
     return paths
 
 
-def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, float, float] | None:
-    """Stdlib-only PNG decoder fallback for CI environments without Pillow/NumPy."""
+_MAX_PNG_FILE_BYTES = 25 * 1024 * 1024
+_MAX_PNG_PIXELS = 25_000_000
+
+
+def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, float, float, list[list[float]]] | None:
+    """Stdlib-only bounded PNG decoder fallback for CI environments without Pillow/NumPy."""
     import struct
     import zlib
 
+    if path.stat().st_size > _MAX_PNG_FILE_BYTES:
+        return None
     raw = path.read_bytes()
     if len(raw) < 33 or raw[:8] != b"\x89PNG\r\n\x1a\n":
         return None
     pos = 8
     w = h = bit_depth = color_type = 0
+    interlace = 0
     idat = bytearray()
     palette: list[tuple[int, int, int]] = []
     while pos + 8 <= len(raw):
         length, ctype = struct.unpack(">I4s", raw[pos : pos + 8])
+        if pos + 12 + length > len(raw):
+            return None
         chunk = raw[pos + 8 : pos + 8 + length]
         pos += 12 + length
         if ctype == b"IHDR" and len(chunk) >= 13:
-            w, h, bit_depth, color_type = struct.unpack(">IIBB", chunk[:10])
+            w, h, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", chunk[:13])
         elif ctype == b"PLTE":
             for i in range(0, len(chunk) - 2, 3):
                 palette.append((chunk[i], chunk[i + 1], chunk[i + 2]))
@@ -105,15 +114,17 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
             idat.extend(chunk)
         elif ctype == b"IEND":
             break
-    if w <= 0 or h <= 0 or bit_depth != 8 or color_type not in (0, 2, 3, 4, 6):
+    if w <= 0 or h <= 0 or w * h > _MAX_PNG_PIXELS or interlace != 0 or bit_depth != 8 or color_type not in (0, 2, 3, 4, 6):
         return None
     bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
-    try:
-        decomp = zlib.decompress(bytes(idat))
-    except zlib.error:
-        return None
     stride = w * bpp
-    if len(decomp) < h * (stride + 1):
+    expected_len = h * (stride + 1)
+    try:
+        dobj = zlib.decompressobj()
+        decomp = dobj.decompress(bytes(idat), expected_len + 1)
+        if dobj.unconsumed_tail or len(decomp) != expected_len:
+            return None
+    except zlib.error:
         return None
 
     # Reconstruct scanlines (standard PNG filters 0..4) and sample grid for fast pure-Python stats
@@ -179,7 +190,7 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, float, float, float, f
         sharpness = lap_sum / max(lap_n, 1)
     else:
         sharpness = 0.0
-    return w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip
+    return w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip, grid
 
 
 def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
@@ -188,16 +199,17 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
     has_pil = True
     try:
         import numpy as np
-        from PIL import Image
+        from PIL import Image, ImageOps
     except ImportError:
         has_pil = False
 
     items: list[dict[str, Any]] = []
     thumbs: list[Any] = []
+    py_grids: list[list[list[float]]] = []
     for idx, path in enumerate(image_paths, start=1):
         if has_pil:
             with Image.open(path) as raw:
-                rgb = raw.convert("RGB")
+                rgb = ImageOps.exif_transpose(raw).convert("RGB")
                 w, h = rgb.size
                 arr = np.asarray(rgb, dtype=np.float32)
                 luma = 0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]
@@ -206,7 +218,6 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
                 dark_clip = float(np.mean(luma < 10.0) * 100.0)
                 bright_clip = float(np.mean(luma > 245.0) * 100.0)
 
-                # Downsample grayscale to <=512px max side for fast, scale-consistent sharpness metric
                 scale = min(1.0, 512.0 / max(w, h, 1))
                 sw, sh = max(4, int(round(w * scale))), max(4, int(round(h * scale)))
                 gray_small = np.asarray(rgb.convert("L").resize((sw, sh), Image.Resampling.BILINEAR), dtype=np.float32)
@@ -226,8 +237,11 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         else:
             parsed = _pure_python_png_stats(path)
             if parsed is None:
-                return {"available": False, "images": [], "count": len(image_paths)}
-            w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip = parsed
+                raise RuntimeError(
+                    f"image_stats requires Pillow and NumPy to decode {path.name!r} (only non-interlaced 8-bit PNGs work without Pillow)."
+                )
+            w, h, mean_luma, std_luma, sharpness, dark_clip, bright_clip, grid = parsed
+            py_grids.append(grid)
 
         ratio = w / h if h > 0 else 1.0
         if 0.90 <= ratio <= 1.10:
@@ -265,6 +279,18 @@ def _extract_image_stats(image_paths: list[Path]) -> dict[str, Any]:
         diffs = [round(float(np.mean(np.abs(thumbs[i] - thumbs[i - 1]))), 2) for i in range(1, len(thumbs))]
         out["frame_diffs"] = diffs
         out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
+    elif len(py_grids) >= 2:
+        diffs = []
+        for i in range(1, len(py_grids)):
+            g1, g2 = py_grids[i - 1], py_grids[i]
+            rh = min(len(g1), len(g2))
+            rw = min(len(g1[0]), len(g2[0])) if rh > 0 else 0
+            if rh > 0 and rw > 0:
+                total = sum(abs(g2[r][c] - g1[r][c]) for r in range(rh) for c in range(rw))
+                diffs.append(round(total / (rh * rw), 2))
+        if diffs:
+            out["frame_diffs"] = diffs
+            out["mean_frame_diff"] = round(sum(diffs) / len(diffs), 2)
     return out
 
 
@@ -274,15 +300,15 @@ def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[P
     try:
         import numpy as np
         from PIL import Image, ImageFilter, ImageOps
-    except ImportError:
-        return []
+    except ImportError as exc:
+        raise RuntimeError("image_enhance requires Pillow and NumPy to be installed.") from exc
 
     out_dir = staging_dir / "enhanced"
     out_dir.mkdir(parents=True, exist_ok=True)
     enhanced: list[Path] = []
     for idx, path in enumerate(image_paths, start=1):
         with Image.open(path) as raw:
-            rgb = raw.convert("RGB")
+            rgb = ImageOps.exif_transpose(raw).convert("RGB")
             arr = np.asarray(rgb, dtype=np.float32)
             luma_std = float(np.std(0.2126 * arr[:, :, 0] + 0.7152 * arr[:, :, 1] + 0.0722 * arr[:, :, 2]))
             w, h = rgb.size
@@ -376,9 +402,11 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
 
 
 def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) -> dict[str, Any]:
+    if not image_paths:
+        return {"available": True, "images": []}
     tesseract_bin = shutil.which("tesseract")
-    if not tesseract_bin or not image_paths:
-        return {"available": bool(tesseract_bin), "images": []}
+    if not tesseract_bin:
+        raise RuntimeError("ocr_tesseract requires the `tesseract` binary on PATH.")
 
     env = _clean_env(staging_dir)
     try:
@@ -437,9 +465,11 @@ def _extract_ocr_tesseract(image_paths: list[Path], staging_dir: Path | None) ->
 
 
 def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dict[str, Any]:
+    if not image_paths:
+        return {"available": True, "images": []}
     zbar = shutil.which("zbarimg")
-    if not zbar or not image_paths:
-        return {"available": bool(zbar), "images": []}
+    if not zbar:
+        raise RuntimeError("qr_decode requires the `zbarimg` binary on PATH.")
     env = _clean_env(staging_dir)
     items: list[dict[str, Any]] = []
     for idx, path in enumerate(image_paths, start=1):
@@ -512,7 +542,8 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
 
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
-        unit_nums.append({"value": m.group(1), "unit": m.group(2).lower()})
+        unit = (m.group(2) or m.group(3) or "").lower()
+        unit_nums.append({"value": m.group(1), "unit": unit})
 
     return {
         "hex_colors": hex_colors[:20],
