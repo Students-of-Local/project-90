@@ -95,6 +95,32 @@ TOOLS: list[dict[str, Any]] = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "p90_run",
+        "description": (
+            "Run a P90 Certified skill on a real user task via the local <=3B model server and materialize "
+            "verified outputs (.pptx, .svg, .html, .md, .ged, Smoothstone CAD commands). Returns structured "
+            "JSON with status (ok, needs_clarification, refused, verification_failed, backend_unavailable, "
+            "security_blocked), user_message, questions, fix_reasons, written_files, and next_steps so host "
+            "harnesses (OMP, OpenCode, Pi, Codex) can respond cleanly to the user on any failure."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["skill", "prompt", "out_dir"],
+            "properties": {
+                "skill": {"type": "string", "description": "Skill id under skills/ (e.g. 'presentation-deck-studio')"},
+                "prompt": {"type": "string", "description": "Natural-language task prompt with real user facts"},
+                "out_dir": {"type": "string", "description": "Directory path where verified files will be written"},
+                "grill": {"type": "boolean", "default": True, "description": "Check for missing facts before rendering"},
+                "model": {"type": "string", "default": "LFM3-1.7B-Q4_K_M"},
+                "backend": {"type": "string", "enum": ["openai", "ollama"], "default": "openai"},
+                "base_url": {"type": "string", "default": "http://127.0.0.1:8090"},
+                "images": {"type": "array", "items": {"type": "string"}, "description": "Optional local image paths"},
+                "max_attempts": {"type": "integer", "minimum": 1, "maximum": 8},
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 
@@ -174,6 +200,48 @@ def call_tool(
                 catalog = fetch_remote_catalog()
             hits = search_catalog(catalog, query, limit=limit)
             return _tool_result({"ok": True, "query": query, "results": hits}, secrets=secrets)
+        if name == "p90_run":
+            from pathlib import Path
+            from p90.exec_run import execute_skill_run
+
+            allowed_keys = {"skill", "prompt", "out_dir", "grill", "model", "backend", "base_url", "images", "max_attempts"}
+            extra_keys = set(args.keys()) - allowed_keys
+            if extra_keys:
+                return _tool_result(f"Unsupported p90_run argument(s): {sorted(extra_keys)}", is_error=True, secrets=secrets)
+            skill_id = str(args.get("skill") or "").strip()
+            prompt = str(args.get("prompt") or "")
+            out_dir = str(args.get("out_dir") or "").strip()
+            if not skill_id or not out_dir:
+                return _tool_result("p90_run requires non-empty 'skill' and 'out_dir'.", is_error=True, secrets=secrets)
+            raw_backend = str(args.get("backend") or "openai").strip().lower()
+            if raw_backend not in {"openai", "ollama"}:
+                return _tool_result(f"Unsupported backend: {raw_backend!r}", is_error=True, secrets=secrets)
+            default_url = "http://127.0.0.1:8090" if raw_backend == "openai" else "http://127.0.0.1:11434"
+            raw_images = args.get("images")
+            if raw_images is not None and (not isinstance(raw_images, list) or not all(isinstance(p, str) for p in raw_images)):
+                return _tool_result("p90_run 'images' must be a list of file path strings.", is_error=True, secrets=secrets)
+            images = list(raw_images) if raw_images is not None else None
+            raw_grill = args.get("grill", True)
+            if not isinstance(raw_grill, bool):
+                return _tool_result("p90_run 'grill' must be a boolean.", is_error=True, secrets=secrets)
+            raw_attempts = args.get("max_attempts")
+            max_attempts: int | None = None
+            if raw_attempts is not None:
+                if isinstance(raw_attempts, bool) or not isinstance(raw_attempts, int) or not (1 <= raw_attempts <= 8):
+                    return _tool_result("p90_run 'max_attempts' must be an integer between 1 and 8.", is_error=True, secrets=secrets)
+                max_attempts = raw_attempts
+            outcome = execute_skill_run(
+                skill_id,
+                prompt,
+                out_dir=Path(out_dir),
+                model=str(args.get("model") or "LFM3-1.7B-Q4_K_M"),
+                backend_name=raw_backend,
+                base_url=str(args.get("base_url") or default_url),
+                images=images,
+                grill=raw_grill,
+                max_attempts=max_attempts,
+            )
+            return _tool_result(outcome, is_error=(not outcome.get("ok")), secrets=secrets)
         return _tool_result(f"Unknown tool: {name}", is_error=True, secrets=secrets)
     except (DeskError, ValueError, TypeError, OSError, RuntimeError) as exc:
         return _tool_result(str(exc), is_error=True, secrets=secrets)

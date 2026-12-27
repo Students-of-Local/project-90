@@ -775,6 +775,116 @@ def _parser_words(parser: argparse.ArgumentParser) -> set[str]:
     return words
 
 
+def _cmd_fetch_photo(args: argparse.Namespace) -> int:
+    from p90.media import fetch_wikimedia_photo
+
+    attr = fetch_wikimedia_photo(args.query, Path(args.out), min_width=args.min_width, max_width=args.max_width)
+    if args.json:
+        print(json.dumps({
+            "title": attr.title,
+            "author": attr.author,
+            "license": attr.license_name,
+            "source_url": attr.description_url,
+            "width": attr.width,
+            "height": attr.height,
+            "local_path": str(attr.local_path),
+            "credits_path": str(attr.credits_path),
+        }, ensure_ascii=False, indent=2))
+    else:
+        print(f"Downloaded: {attr.local_path} ({attr.width}x{attr.height})")
+        print(f"License:    {attr.license_name} by {attr.author}")
+        print(f"Credits:    {attr.credits_path}")
+    return 0
+
+
+def _cmd_render_poster(args: argparse.Namespace) -> int:
+    from p90.media import (
+        download_user_photo_url,
+        fetch_wikimedia_photo,
+        render_ascii_gif,
+        render_poster_with_photo,
+        render_portrait_ascii_svg,
+    )
+
+    out_path = Path(args.out)
+    out_dir = out_path.resolve().parent
+    photo_path = Path(args.photo) if args.photo else None
+    if args.photo_url:
+        photo_path = download_user_photo_url(args.photo_url, out_dir / "user_photo.jpg")
+        print(f"Downloaded user photo URL -> {photo_path}", file=sys.stderr)
+    elif args.fetch_photo:
+        attr = fetch_wikimedia_photo(args.fetch_photo, out_dir / "source_photo.jpg")
+        photo_path = attr.local_path
+        print(f"Fetched Public Domain photo: {attr.title} ({attr.license_name}) -> {attr.local_path}", file=sys.stderr)
+
+    if args.style == "portrait-ascii":
+        if photo_path is None:
+            raise SystemExit("portrait-ascii style requires --photo, --photo-url, or --fetch-photo")
+        title = args.title or photo_path.stem.replace("_", " ").upper()
+        svg = render_portrait_ascii_svg(photo_path, title=title, subtitle=args.subtitle or "")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(svg, encoding="utf-8")
+        print(f"Wrote portrait ASCII poster SVG: {out_path} ({len(svg)} bytes)")
+        if args.gif:
+            gif_path = render_ascii_gif(photo_path, Path(args.gif), title=title)
+            print(f"Wrote animated ASCII GIF: {gif_path} ({gif_path.stat().st_size} bytes)")
+        return 0
+
+    if not args.spec:
+        raise SystemExit("--spec is required unless --style portrait-ascii is selected")
+    spec_doc = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    svg = render_poster_with_photo(spec_doc, photo_path=photo_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(svg, encoding="utf-8")
+    print(f"Wrote poster SVG: {out_path} ({len(svg)} bytes)")
+    if args.gif and photo_path is not None:
+        title = str((spec_doc.get("fields") or {}).get("title") or spec_doc.get("title") or "POSTER")
+        gif_path = render_ascii_gif(photo_path, Path(args.gif), title=title)
+        print(f"Wrote animated ASCII GIF: {gif_path} ({gif_path.stat().st_size} bytes)")
+    return 0
+
+
+def _cmd_run(args: argparse.Namespace) -> int:
+    """Run any P90 skill end-to-end on a real user prompt with structured failure respondability."""
+    from p90.exec_run import execute_skill_run, format_run_outcome
+
+    think_opt = None if args.think == "auto" else (args.think == "true")
+    default_url = "http://127.0.0.1:8090" if args.backend == "openai" else "http://127.0.0.1:11434"
+    outcome = execute_skill_run(
+        args.skill,
+        args.prompt,
+        out_dir=Path(args.out),
+        model=args.model,
+        backend_name=args.backend,
+        base_url=args.base_url or default_url,
+        images=args.image or None,
+        grill=bool(args.grill),
+        max_attempts=args.max_attempts,
+        temperature=args.temperature if args.temperature is not None else 0.0,
+        max_tokens=args.max_tokens or 2048,
+        think=think_opt,
+    )
+    if args.json:
+        print(json.dumps(outcome, ensure_ascii=False, indent=2))
+    else:
+        print(format_run_outcome(outcome))
+    return int(outcome["exit_code"])
+
+
+def _cmd_build_cad(args: argparse.Namespace) -> int:
+    from p90.cad import build_with_smoothstone
+
+    spec_doc = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    res = build_with_smoothstone(spec_doc, Path(args.out_dir), request_text=args.request or "")
+    print(res.log)
+    if res.passed:
+        print(f"STL:   {res.stl_path}")
+        if res.views_png:
+            print(f"Views: {res.views_png}")
+        return 0
+    return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = _RedactingParser(prog="p90", description="Project 90 toaster-class (<=3B) skill eval, security scan, search & certification CLI")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -934,6 +1044,48 @@ def build_parser() -> argparse.ArgumentParser:
     p_rev.add_argument("--config", default=None, help=cfg_help)
     p_rev.add_argument("--json", action="store_true")
     p_rev.set_defaults(func=_cmd_revoke)
+
+    p_fp = sub.add_parser("fetch-photo", help="Download a Public Domain / CC0 Wikimedia Commons photo and write credits.txt")
+    p_fp.add_argument("query", help="Photo search query (e.g. 'Quercus alba white oak tree')")
+    p_fp.add_argument("--out", required=True, help="Output image file path")
+    p_fp.add_argument("--min-width", type=int, default=640)
+    p_fp.add_argument("--max-width", type=int, default=1600)
+    p_fp.add_argument("--json", action="store_true")
+    p_fp.set_defaults(func=_cmd_fetch_photo)
+
+    p_rp = sub.add_parser("render-poster", help="Render a poster SVG or animated ASCII GIF with an optional local, URL, or Public Domain photo")
+    p_rp.add_argument("--spec", default=None, help="Path to poster JSON spec (optional for --style portrait-ascii)")
+    p_rp.add_argument("--style", default="spec", choices=["spec", "portrait-ascii"], help="Render from JSON spec or directly as high-res portrait ASCII")
+    p_rp.add_argument("--title", default=None, help="Headline for --style portrait-ascii")
+    p_rp.add_argument("--subtitle", default="", help="Subtitle for --style portrait-ascii")
+    p_rp.add_argument("--out", required=True, help="Output SVG path")
+    p_rp.add_argument("--gif", default=None, help="Optional output animated ASCII GIF path")
+    p_rp.add_argument("--photo", default=None, help="Optional local uploaded photo to embed or convert to ASCII")
+    p_rp.add_argument("--photo-url", default=None, help="Optional direct photo URL shared by the user (any license)")
+    p_rp.add_argument("--fetch-photo", default=None, help="Optional Wikimedia Commons query (Public Domain / CC0 only)")
+    p_rp.set_defaults(func=_cmd_render_poster)
+
+    p_run = sub.add_parser("run", help="Run a P90 skill on a real prompt using your local <=3B model and write real output files (.pptx, .xlsx, .docx, .svg, .html, .md)")
+    p_run.add_argument("skill", help="Skill folder name under skills/")
+    p_run.add_argument("prompt", help="Natural-language request for the skill")
+    p_run.add_argument("--out", required=True, help="Output directory for generated files")
+    p_run.add_argument("--image", action="append", default=[], help="Optional input image path(s)")
+    p_run.add_argument("--model", default=DEFAULT_MODEL)
+    p_run.add_argument("--backend", default="ollama", choices=["ollama", "openai"])
+    p_run.add_argument("--base-url", default=None)
+    p_run.add_argument("--temperature", type=float, default=None)
+    p_run.add_argument("--max-tokens", type=int, default=None)
+    p_run.add_argument("--max-attempts", type=int, default=None)
+    p_run.add_argument("--grill", action="store_true", help="Run brief-clarifier-griller first and ask concrete questions if earned facts are missing")
+    p_run.add_argument("--think", default="auto", choices=["auto", "true", "false"])
+    p_run.add_argument("--json", action="store_true", help="Emit machine-readable structured outcome JSON for agent harnesses (OMP, OpenCode, Pi)")
+    p_run.set_defaults(func=_cmd_run)
+
+    p_bc = sub.add_parser("build-cad", help="Compile a validated Smoothstone CAD recipe spec JSON into STL + views.png via `stone`")
+    p_bc.add_argument("--spec", required=True, help="Path to CAD recipe spec JSON")
+    p_bc.add_argument("--out-dir", required=True, help="Output Smoothstone job directory")
+    p_bc.add_argument("--request", default="", help="Optional original natural-language request")
+    p_bc.set_defaults(func=_cmd_build_cad)
 
     ap.command_names = frozenset(_parser_words(ap))
     return ap

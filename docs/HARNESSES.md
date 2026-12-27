@@ -91,6 +91,38 @@ when they enter the checkout: search P90 before distilling a new skill. T3 Code'
 `showSkillsInSlashMenu` setting in `the host client-settings.json file` controls whether the
 loaded skills appear in its slash menu; the skill still loads when that setting is off.
 
+## Running P90 from OMP, OpenCode, and Pi
+
+Once the portable `P90` skill is linked into `~/.omp/agent/skills/P90`, `~/.config/opencode/skills/P90`,
+and `~/.pi/agent/skills/P90`, agents in **OMP**, **OpenCode**, and **Pi** can execute any certified
+skill either through the CLI or over the zero-dependency stdio MCP server (`p90 mcp`):
+
+```sh
+# CLI invocation (works identically from OMP, OpenCode, Pi, or any terminal)
+PYTHONPATH=src python3 -m p90 run presentation-deck-studio \
+  "Create a 3-slide update for Riverbend Solar Q4 output: 41.2 MWh, 99.6% uptime, $18,400 saved." \
+  --grill --json --backend openai --base-url http://127.0.0.1:8090 \
+  --model LFM3-1.7B-Q4_K_M --out ./out-deck
+
+# Stdio MCP server (exposes p90_search, p90_run, p90_desk_list/claim/lease/release)
+PYTHONPATH=src python3 -m p90 mcp
+```
+
+### Structured failure respondability contract
+
+Both `p90 run --json` and `p90_run` (MCP) return the same JSON envelope (`ok`, `status`, `exit_code`,
+`user_message`, `written_files`, `questions`, `refusal_reason`, `fix_reasons`, `next_steps`) and
+never write broken `.pptx`/`.xlsx`/`.docx`/`.svg`/`.html` files on failure:
+
+| Exit | `status` | What OMP / OpenCode / Pi must tell the user |
+| --- | --- | --- |
+| `0` | `ok` | Share the verified file paths in `written_files`. |
+| `1` | `verification_failed` | Report `fix_reasons` honestly; ask for missing inputs or handle directly in the host harness. |
+| `2` | `security_blocked` | Refuse execution and report Stage 1 `security_findings`. |
+| `3` | `needs_clarification` | Ask the user the exact `questions` from `brief-clarifier-griller` so zero filler is invented. |
+| `4` | `refused` | Report `refusal_reason` and what cleaner source input is required. |
+| `5` | `backend_unavailable` | Report that the local `<= 3B` server is down and show `next_steps` to start it or fall back. |
+
 ## Verification
 
 Run the checker after install. Every harness must print `OK`; the command exits `0` only when all

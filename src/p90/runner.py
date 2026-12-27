@@ -132,18 +132,29 @@ _IMAGE_MIMES = {
 }
 
 
-def _build_user_message(spec: SkillSpec, case: dict[str, Any], prompt_text: str) -> dict[str, Any]:
+def _build_user_message(
+    spec: SkillSpec,
+    case: dict[str, Any],
+    prompt_text: str,
+    *,
+    override_images: tuple[Path, ...] | None = None,
+) -> dict[str, Any]:
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
     images = case.get("images")
     audio = case.get("audio")
-    if not images and not audio:
+    if not override_images and not images and not audio:
         return {"role": "user", "content": prompt_text}
     parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-    img_list = list(images or ())
-    for idx, rel in enumerate(img_list, 1):
-        if len(img_list) > 1:
+    if override_images:
+        img_paths = list(override_images)
+    else:
+        img_paths = [
+            resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
+            for rel in (images or ())
+        ]
+    for idx, path in enumerate(img_paths, 1):
+        if len(img_paths) > 1:
             parts.append({"type": "text", "text": f"Frame {idx}:"})
-        path = resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
         mime = _IMAGE_MIMES[path.suffix.lower()]
         b64 = base64.b64encode(path.read_bytes()).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
@@ -175,6 +186,9 @@ def run_trial(
     executor: Executor | None = None,
     decision: DecisionBackend | None = None,
     decision_min_confidence: float = 0.0,
+    skip_grade: bool = False,
+    preserve_full_output: bool = False,
+    override_images: tuple[Path, ...] | None = None,
 ) -> TrialRecord:
     # Hybrid forces the decision model on any skill; a skill naming one in its manifest uses it when distilled.
     uses_decision = mode == "hybrid" or (mode == "distilled" and bool(spec.manifest.get("decision_model")))
@@ -190,14 +204,14 @@ def run_trial(
     if mode in {"bare", "bare_schema"}:
         messages = [
             {"role": "system", "content": "You are a helpful assistant. Follow the user's request carefully."},
-            _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}"),
+            _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}", override_images=override_images),
         ]
         attempts_limit = 1
     elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
         messages = [
             {"role": "system", "content": skill_text},
-            _build_user_message(spec, case, input_text),
+            _build_user_message(spec, case, input_text, override_images=override_images),
         ]
         attempts_limit = max_attempts
     else:
@@ -319,7 +333,10 @@ def run_trial(
             },
         ]
 
-    grade = run_checker(spec.checker_path, "grade", case, final_output, executor=executor)
+    if skip_grade:
+        grade = CheckResult(passed=last_runtime.passed, output="SKIPPED", exit_code=0 if last_runtime.passed else 1)
+    else:
+        grade = run_checker(spec.checker_path, "grade", case, final_output, executor=executor)
     avg_tps = round(statistics.mean(tps_samples), 1) if tps_samples else 0.0
 
     common = dict(
@@ -334,7 +351,7 @@ def run_trial(
         latency_ms=round(total_latency_ms, 1),
         tokens_out=total_tokens_out,
         tok_per_sec=avg_tps,
-        final_output=final_output[:65536],
+        final_output=final_output if preserve_full_output else final_output[:65536],
     )
     if uses_decision:
         return HybridTrialRecord(**common, decisions=decision_record(fields, answers))

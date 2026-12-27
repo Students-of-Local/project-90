@@ -26,6 +26,25 @@ The card prints the repo root, registry task count, certified skill count, the t
 4. **Never re-derive a certified skill from memory.** Run `p90 search "<task>"` (or `p90 search --remote "<task>"` outside the checkout) before writing a repetitive answer.
 5. **Only if no certified hit covers the task**, continue with Step 1 (distill). Do not hand-write a one-off answer that a certified skill already guarantees.
 
+## Running Certified Skills on Real Tasks (OMP, OpenCode, Pi & CLI)
+
+When a P90 Certified skill covers the user's request, run it directly with `--grill --json` (or via the `p90_run` tool in `p90 mcp`) so the `<= 3B` model produces verified files and reports every failure cleanly:
+
+```sh
+PYTHONPATH=src python3 -m p90 run <skill-id> "<user request>" \
+  --grill --json --backend openai --base-url http://127.0.0.1:8090 \
+  --model LFM3-1.7B-Q4_K_M --out ./p90-out
+```
+
+Always handle every exit code explicitly for the user (never hide errors or hand over broken files):
+
+- **Exit `0` (`ok`):** Verified by the deterministic checker. Deliver the exact paths in `written_files`.
+- **Exit `3` (`needs_clarification`):** Stop and ask the user the exact numbered `questions` before rendering (zero invented filler). Re-run once they answer.
+- **Exit `4` (`refused`):** Tell the user the exact `refusal_reason` and what source input is needed.
+- **Exit `1` (`verification_failed`):** No broken deliverables were written. Tell the user the exact `fix_reasons` from the checker and either gather the missing details (`--grill`) or handle the exception directly in your host harness (OMP, OpenCode, Pi).
+- **Exit `5` (`backend_unavailable`):** Local `<= 3B` server is unreachable. Show `user_message` and `next_steps` so the user can start `llama-server` or approve host-harness fallback.
+- **Exit `2` (`security_blocked`):** Stage 1 security scan rejected the skill. Stop and report `security_findings`.
+
 ## Trust & Certification Boundary (Always Communicate Clearly)
 
 - **P90 Certified** means a skill passed the strenuous P90 reliability bar: **0 failures across >= 30 blind held-out trials (>= 10 unseen cases x >= 3 seeds)** on a **<= 3B model**, with an honest bare vs. distilled A/B comparison and an un-foolable deterministic checker.
