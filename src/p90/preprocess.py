@@ -38,11 +38,16 @@ _CURRENCY_RE = re.compile(
 )
 _DECIMAL_AMOUNT_RE = re.compile(
     rf"(?:([-\u2212]){_HSPACE}(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})|"
-    rf"(?:(?<![0-9])|(?<=\.\d\d))([-\u2212]){_HSPACE}|"
+    rf"(\u2212){_HSPACE}|"
+    rf"(?:(?<![0-9])|(?<=\.\d\d))(-){_HSPACE}|"
     rf"(?<![A-Za-z0-9\-\u2212])(?:\${_HSPACE}|€{_HSPACE}|£{_HSPACE}|\bUSD{_HSPACE}|\bEUR{_HSPACE}|\bGBP{_HSPACE}|\bRM{_HSPACE})(?:([-\u2212]){_HSPACE})?|"
     r"(?<![A-Za-z0-9.,\-\u2212]))"
     r"(\d{1,3}(?:,\d{3})+\.\d{2}|\d+\.\d{2})(?![A-Za-z0-9]|\.\d)",
     re.I | re.ASCII,
+)
+_CHAINED_SUB_DECIMAL_RE = re.compile(
+    rf"{_HSPACE}([-\u2212]){_HSPACE}(\d{{1,3}}(?:,\d{{3}})+|\d+)\.(\d{{2}})(?![A-Za-z0-9]|\.\d)",
+    re.ASCII,
 )
 _HOSTNAME_FULL_RE = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:com|org|net|edu|gov|io|dev|app|coop|ai|us|uk|ca|eu|de|fr|jp|info|biz|co)",
@@ -263,7 +268,7 @@ def _assert_image_bounds(path: Path) -> tuple[int, int]:
 
 
 def _decode_16bit_rgb_trns_png(path: Path) -> Any:
-    """Decode non-interlaced 16-bit truecolor PNG with tRNS at full 16-bit sample precision before scaling to 8-bit RGB."""
+    """Decode non-interlaced or Adam7-interlaced 16-bit truecolor PNG with tRNS at full 16-bit precision."""
     import struct
     import zlib
     from PIL import Image, ImageOps
@@ -285,76 +290,99 @@ def _decode_16bit_rgb_trns_png(path: Path) -> Any:
             idat.extend(chunk)
         elif ctype == b"IEND":
             break
-    if interlace != 0:
-        raise RuntimeError(f"Interlaced 16-bit truecolor PNG with tRNS in {path.name!r} is not supported.")
+    if interlace not in (0, 1):
+        raise RuntimeError(f"Unsupported PNG interlace method {interlace} in {path.name!r}.")
     bpp = 6
-    stride = w * bpp
-    row_bytes = stride + 1
+    passes = (
+        [(0, 0, 1, 1)]
+        if interlace == 0
+        else [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+    )
     dobj = zlib.decompressobj()
     buf = bytearray()
     feed = memoryview(idat)
     feed_pos = 0
-    prev = bytearray(stride)
     out_rgb = bytearray(w * h * 3)
-    out_pos = 0
-    for _ in range(h):
-        while len(buf) < row_bytes:
-            if dobj.unconsumed_tail:
-                chunk_out = dobj.decompress(dobj.unconsumed_tail, max(row_bytes - len(buf), 65536))
-            elif feed_pos < len(feed):
-                nxt = min(len(feed), feed_pos + 65536)
-                chunk_out = dobj.decompress(feed[feed_pos:nxt], max(row_bytes - len(buf), 65536))
-                feed_pos = nxt
-            else:
-                chunk_out = dobj.flush()
-                if not chunk_out:
-                    break
-            buf.extend(chunk_out)
-        if len(buf) < row_bytes:
-            raise RuntimeError(f"Truncated IDAT stream in 16-bit truecolor PNG {path.name!r}.")
-        ftype = buf[0]
-        line = bytearray(buf[1:row_bytes])
-        del buf[:row_bytes]
-        if ftype == 1:
-            for i in range(bpp, stride):
-                line[i] = (line[i] + line[i - bpp]) & 0xFF
-        elif ftype == 2:
-            for i in range(stride):
-                line[i] = (line[i] + prev[i]) & 0xFF
-        elif ftype == 3:
-            for i in range(stride):
-                a = line[i - bpp] if i >= bpp else 0
-                line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
-        elif ftype == 4:
-            for i in range(stride):
-                a = line[i - bpp] if i >= bpp else 0
-                b = prev[i]
-                c = prev[i - bpp] if i >= bpp else 0
-                p = a + b - c
-                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[i] = (line[i] + pr) & 0xFF
-        elif ftype != 0:
-            raise RuntimeError(f"Invalid PNG filter type {ftype} in {path.name!r}.")
-        prev = line
-        for x in range(w):
-            off = x * 6
-            r16, g16, b16 = struct.unpack_from(">HHH", line, off)
-            if trns_rgb16 is not None and (r16, g16, b16) == trns_rgb16:
-                out_rgb[out_pos] = 255
-                out_rgb[out_pos + 1] = 255
-                out_rgb[out_pos + 2] = 255
-            else:
-                out_rgb[out_pos] = r16 >> 8
-                out_rgb[out_pos + 1] = g16 >> 8
-                out_rgb[out_pos + 2] = b16 >> 8
-            out_pos += 3
-    if not dobj.eof:
-        tail = dobj.decompress(dobj.unconsumed_tail + feed[feed_pos:], 1)
-        if tail or not dobj.eof or dobj.unconsumed_tail:
-            raise RuntimeError(f"Unexpected trailing IDAT data in {path.name!r}.")
-    if buf:
-        raise RuntimeError(f"Unexpected trailing scanline bytes in {path.name!r}.")
+
+    def _fill_buf(need: int) -> None:
+        nonlocal feed_pos
+        try:
+            while len(buf) < need:
+                if dobj.unconsumed_tail:
+                    chunk_out = dobj.decompress(dobj.unconsumed_tail, max(need - len(buf), 65536))
+                elif feed_pos < len(feed) and not dobj.eof:
+                    nxt = min(len(feed), feed_pos + 65536)
+                    chunk_out = dobj.decompress(feed[feed_pos:nxt], max(need - len(buf), 65536))
+                    feed_pos = nxt
+                else:
+                    chunk_out = dobj.flush()
+                    if not chunk_out:
+                        break
+                buf.extend(chunk_out)
+        except zlib.error as exc:
+            raise RuntimeError(f"Corrupt PNG IDAT stream in {path.name!r}.") from exc
+
+    for x0, y0, xstep, ystep in passes:
+        pw = (w - x0 + xstep - 1) // xstep
+        ph = (h - y0 + ystep - 1) // ystep
+        if pw <= 0 or ph <= 0:
+            continue
+        stride = pw * bpp
+        row_bytes = stride + 1
+        prev = bytearray(stride)
+        for py in range(ph):
+            _fill_buf(row_bytes)
+            if len(buf) < row_bytes:
+                raise RuntimeError(f"Truncated IDAT stream in 16-bit truecolor PNG {path.name!r}.")
+            ftype = buf[0]
+            line = bytearray(buf[1:row_bytes])
+            del buf[:row_bytes]
+            if ftype == 1:
+                for i in range(bpp, stride):
+                    line[i] = (line[i] + line[i - bpp]) & 0xFF
+            elif ftype == 2:
+                for i in range(stride):
+                    line[i] = (line[i] + prev[i]) & 0xFF
+            elif ftype == 3:
+                for i in range(stride):
+                    a = line[i - bpp] if i >= bpp else 0
+                    line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xFF
+            elif ftype == 4:
+                for i in range(stride):
+                    a = line[i - bpp] if i >= bpp else 0
+                    b = prev[i]
+                    c = prev[i - bpp] if i >= bpp else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                    line[i] = (line[i] + pr) & 0xFF
+            elif ftype != 0:
+                raise RuntimeError(f"Invalid PNG filter type {ftype} in {path.name!r}.")
+            prev = line
+            dst_y = y0 + py * ystep
+            row_base = dst_y * w * 3
+            for px in range(pw):
+                off = px * 6
+                r16, g16, b16 = struct.unpack_from(">HHH", line, off)
+                dst_off = row_base + (x0 + px * xstep) * 3
+                if trns_rgb16 is not None and (r16, g16, b16) == trns_rgb16:
+                    out_rgb[dst_off] = 255
+                    out_rgb[dst_off + 1] = 255
+                    out_rgb[dst_off + 2] = 255
+                else:
+                    out_rgb[dst_off] = r16 >> 8
+                    out_rgb[dst_off + 1] = g16 >> 8
+                    out_rgb[dst_off + 2] = b16 >> 8
+    try:
+        if not dobj.eof:
+            tail = dobj.decompress(dobj.unconsumed_tail + feed[feed_pos:], 1)
+            feed_pos = len(feed)
+            if tail:
+                raise RuntimeError(f"Unexpected trailing IDAT data in {path.name!r}.")
+    except zlib.error as exc:
+        raise RuntimeError(f"Corrupt PNG IDAT stream in {path.name!r}.") from exc
+    if not dobj.eof or dobj.unconsumed_tail or dobj.unused_data or feed_pos < len(feed) or buf:
+        raise RuntimeError(f"Unexpected trailing IDAT data in {path.name!r}.")
     img_rgb = Image.frombytes("RGB", (w, h), bytes(out_rgb))
     with Image.open(path, formats=("PNG",)) as raw_im:
         exif_bytes = raw_im.info.get("exif")
@@ -637,7 +665,7 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     try:
         dobj = zlib.decompressobj()
         decomp = dobj.decompress(bytes(idat), expected_len + 1)
-        if not dobj.eof or dobj.unconsumed_tail or len(decomp) != expected_len:
+        if not dobj.eof or dobj.unconsumed_tail or dobj.unused_data or len(decomp) != expected_len:
             return None
     except zlib.error:
         return None
@@ -1031,19 +1059,61 @@ def _extract_ocr_candidates(lines: list[str]) -> dict[str, Any]:
             if tok not in seen_dates:
                 seen_dates.add(tok)
                 dates.append(tok)
-        line_cents: list[int] = []
+        line_spans: list[tuple[int, int, int, str]] = []
+        occupied: list[tuple[int, int]] = []
+
+        def _overlaps(s: int, e: int) -> bool:
+            return any(s < oe and e > os for os, oe in occupied)
+
+        # First collect currency-prefixed amounts (including whole-dollar operands) and any chained `- 42.50` subtractions
+        for m in _CURRENCY_RE.finditer(line):
+            sign = -1 if (m.group(1) or m.group(2)) else 1
+            digits = m.group(3).replace(",", "")
+            if len(digits) > 15:
+                continue
+            whole = int(digits)
+            frac = m.group(4)
+            if frac is None:
+                cents = sign * (whole * 100)
+                raw_base = m.group(3)
+            elif len(frac) == 1:
+                cents = sign * (whole * 100 + int(frac) * 10)
+                raw_base = f"{m.group(3)}.{frac}"
+            else:
+                cents = sign * (whole * 100 + int(frac))
+                raw_base = f"{m.group(3)}.{frac}"
+            raw_tok = f"-{raw_base}" if sign < 0 else raw_base
+            line_spans.append((m.start(), m.end(), cents, raw_tok))
+            occupied.append((m.start(), m.end()))
+            pos_sub = m.end()
+            while (cm := _CHAINED_SUB_DECIMAL_RE.match(line, pos_sub)) is not None:
+                c_whole = int(cm.group(2).replace(",", ""))
+                c_cents = -(c_whole * 100 + int(cm.group(3)))
+                c_raw = f"-{cm.group(2)}.{cm.group(3)}"
+                line_spans.append((cm.start(), cm.end(), c_cents, c_raw))
+                occupied.append((cm.start(), cm.end()))
+                pos_sub = cm.end()
+
+        # Then collect remaining bare decimal amounts not already covered by currency/chained-subtraction spans
         for m in _DECIMAL_AMOUNT_RE.finditer(line):
-            sign = -1 if (m.group(1) or m.group(2) or m.group(3)) else 1
-            raw_num = m.group(4).replace(",", "")
+            if _overlaps(m.start(), m.end()):
+                continue
+            sign = -1 if (m.group(1) or m.group(2) or m.group(3) or m.group(4)) else 1
+            raw_num = m.group(5).replace(",", "")
             try:
                 dollars, cents_s = raw_num.split(".")
                 cents = sign * (int(dollars) * 100 + int(cents_s))
             except ValueError:
                 continue
-            line_cents.append(cents)
+            raw_tok = f"-{m.group(5)}" if sign < 0 else m.group(5)
+            line_spans.append((m.start(), m.end(), cents, raw_tok))
+            occupied.append((m.start(), m.end()))
+
+        line_spans.sort(key=lambda t: t[0])
+        line_cents = [c for _, _, c, _ in line_spans]
+        for _, _, cents, raw_tok in line_spans:
             if cents not in seen_cents:
                 seen_cents.add(cents)
-                raw_tok = f"-{m.group(4)}" if sign < 0 else m.group(4)
                 amounts.append({"raw": raw_tok, "cents": cents})
         if line_cents and _TOTAL_LINE_KW_RE.search(line):
             total_lines.append({"line": line[:160], "amounts_c": line_cents})
@@ -1273,6 +1343,18 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             amounts.append({"raw": key[0], "cents": cents})
             if len(amounts) >= 20:
                 break
+        pos_sub = m.end()
+        while len(amounts) < 20 and (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
+            c_digits = cm.group(2).replace(",", "")
+            if len(c_digits) <= 15:
+                c_cents = -(int(c_digits) * 100 + int(cm.group(3)))
+                c_key = (cm.group(0).strip(), c_cents)
+                if c_key not in seen_amt:
+                    seen_amt.add(c_key)
+                    amounts.append({"raw": c_key[0], "cents": c_cents})
+            pos_sub = cm.end()
+        if len(amounts) >= 20:
+            break
 
     dates: list[str] = []
     seen_dates: set[str] = set()

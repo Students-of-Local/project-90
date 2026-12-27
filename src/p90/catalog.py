@@ -267,10 +267,11 @@ def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> li
         if recorded.get("preprocessors") is not None or recorded.get("builtin_preprocessor_sha256") is not None:
             reasons.append(f"{skill_id}: {mode_used} baseline evidence must not claim preprocessing provenance")
     else:
-        pre_applies = mode_used is None or (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"})
-        if (pre_applies and "preprocessors" in expected) or recorded.get("preprocessors") is not None:
+        if mode_used is not None and not (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"}):
+            reasons.append(f"{skill_id}: unrecognized evidence mode {mode_used!r}")
+        if "preprocessors" in expected or recorded.get("preprocessors") is not None:
             keys.append("preprocessors")
-        if (pre_applies and "builtin_preprocessor_sha256" in expected) or recorded.get("builtin_preprocessor_sha256") is not None:
+        if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
             keys.append("builtin_preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")

@@ -190,17 +190,19 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertTrue(any(u["unit"] == "%" and u["value"] == "5" for u in anchors["unit_numbers"]))
         self.assertTrue(any(u["unit"] == "dpi" and u["value"] == "300" for u in anchors["unit_numbers"]))
 
-        # Arithmetic currency & bare decimal expressions preserve minus signs;
+        # Arithmetic currency & bare decimal expressions (including whole-dollar $100− 42.50 and $100-42.50) preserve minus signs;
         # valid Sep/Sep./Sept. dates match while non-month words (Marketing, Maybe) do not.
         expr_anchors = extract_text_anchors(
-            "$19.99\u2212$5.00=$14.99 and TOTAL $100.00\u2212 $42.50 on "
+            "$19.99\u2212$5.00=$14.99, TOTAL $100.00\u2212 42.50 = $57.50, and $100-42.50 on "
             "Sep 14, 2026, 14 Sep. 2026, Marketing 14 2026, or 14 Maybe 2026"
         )
-        self.assertEqual([a["cents"] for a in expr_anchors["amounts"]], [1999, -500, 1499, 10000, -4250])
+        self.assertEqual([a["cents"] for a in expr_anchors["amounts"]], [1999, -500, 1499, 10000, -4250, 5750, 10000, -4250])
         self.assertEqual(expr_anchors["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
 
         expr_ocr = _extract_ocr_candidates([
             "$19.99\u2212$5.00=$14.99",
+            "TOTAL $100\u2212 42.50 = $57.50",
+            "TOTAL $100-42.50 = $57.50",
             "TOTAL $100.00\u2212 42.50 = $57.50",
             "TOTAL 100.00-42.50",
             "TOTAL 100.00\u2212 42.50",
@@ -208,8 +210,10 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         ])
         self.assertEqual([a["cents"] for a in expr_ocr["amounts"]], [1999, -500, 1499, 10000, -4250, 5750])
         self.assertEqual(expr_ocr["total_lines"][0]["amounts_c"], [10000, -4250, 5750])
-        self.assertEqual(expr_ocr["total_lines"][1]["amounts_c"], [10000, -4250])
-        self.assertEqual(expr_ocr["total_lines"][2]["amounts_c"], [10000, -4250])
+        self.assertEqual(expr_ocr["total_lines"][1]["amounts_c"], [10000, -4250, 5750])
+        self.assertEqual(expr_ocr["total_lines"][2]["amounts_c"], [10000, -4250, 5750])
+        self.assertEqual(expr_ocr["total_lines"][3]["amounts_c"], [10000, -4250])
+        self.assertEqual(expr_ocr["total_lines"][4]["amounts_c"], [10000, -4250])
         self.assertEqual(expr_ocr["dates"], ["Sep 14, 2026", "14 Sep. 2026"])
 
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
@@ -959,17 +963,62 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 )
                 self.assertEqual(_open_bounded_rgb(png16_plain).tobytes(), _open_bounded_rgb(png16_unused_trns).tobytes())
 
-                # Interlaced 16-bit truecolor PNG with tRNS fails closed explicitly
-                png16_interlaced = root / "rgb16_interlaced.png"
+                # Valid Adam7-interlaced 4x4 16-bit truecolor PNG with tRNS=(0,0,0) decodes identically to sequential
+                adam7_passes = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)]
+                adam7_stream = bytearray()
+                for x0, y0, xs, ys in adam7_passes:
+                    pw = (4 - x0 + xs - 1) // xs
+                    ph = (4 - y0 + ys - 1) // ys
+                    if pw <= 0 or ph <= 0:
+                        continue
+                    for py in range(ph):
+                        adam7_stream.append(0)
+                        for px in range(pw):
+                            x = x0 + px * xs
+                            v = 0 if x < 2 else 1
+                            adam7_stream.extend(struct.pack(">HHH", v, v, v))
+                png16_interlaced = root / "rgb16_adam7.png"
                 png16_interlaced.write_bytes(
                     b"\x89PNG\r\n\x1a\n"
                     + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 1))
                     + _mk_chunk(b"tRNS", struct.pack(">HHH", 0, 0, 0))
-                    + _mk_chunk(b"IDAT", zlib.compress(bytes(rgb16_rows)))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(adam7_stream)))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                self.assertEqual(_open_bounded_rgb(png16_interlaced).tobytes(), rgb16_im.tobytes())
+
+                # CRC-valid malformed IDAT bytes and CRC-valid trailing second zlib stream fail cleanly with RuntimeError
+                png16_bad_zlib = root / "rgb16_bad_zlib.png"
+                png16_bad_zlib.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 0))
+                    + _mk_chunk(b"tRNS", struct.pack(">HHH", 0, 0, 0))
+                    + _mk_chunk(b"IDAT", b"not-a-zlib-stream")
                     + _mk_chunk(b"IEND", b"")
                 )
                 with self.assertRaises(RuntimeError):
-                    _open_bounded_rgb(png16_interlaced)
+                    _open_bounded_rgb(png16_bad_zlib)
+
+                png16_trail_zlib = root / "rgb16_trail_zlib.png"
+                png16_trail_zlib.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 0))
+                    + _mk_chunk(b"tRNS", struct.pack(">HHH", 0, 0, 0))
+                    + _mk_chunk(b"IDAT", zlib.compress(bytes(rgb16_rows)) + zlib.compress(b"extra"))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                with self.assertRaises(RuntimeError):
+                    _open_bounded_rgb(png16_trail_zlib)
+
+                # Stdlib decoder also rejects CRC-valid trailing second zlib stream
+                std_trail = root / "std_trail_zlib.png"
+                std_trail.write_bytes(
+                    b"\x89PNG\r\n\x1a\n"
+                    + _mk_chunk(b"IHDR", ihdr_2x2)
+                    + _mk_chunk(b"IDAT", idat_2x2 + zlib.compress(b"extra"))
+                    + _mk_chunk(b"IEND", b"")
+                )
+                self.assertIsNone(_pure_python_png_stats(std_trail))
 
                 try:
                     import numpy  # noqa: F401
@@ -1558,7 +1607,9 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(provenance_reasons("prov-skill", {"mode": "bare", "provenance": bare_hashes}, spec), [])
             self.assertTrue(any("baseline" in r for r in provenance_reasons("prov-skill", {"mode": "bare", "provenance": hashes}, spec)))
             self.assertTrue(any("baseline" in r for r in provenance_reasons("prov-skill", {"mode": "bare_schema", "provenance": hashes}, spec)))
-            self.assertEqual(provenance_reasons("prov-skill", {"mode": [], "provenance": hashes}, spec), [])
+            # Unrecognized or unhashable mode fails explicitly without raising TypeError and still enforces preprocessor provenance
+            self.assertTrue(any("unrecognized" in r for r in provenance_reasons("prov-skill", {"mode": [], "provenance": bare_hashes}, spec)))
+            self.assertTrue(any("preprocessors" in r for r in provenance_reasons("prov-skill", {"mode": "mystery", "provenance": bare_hashes}, spec)))
             bad_pre = dict(hashes)
             bad_pre["preprocessors"] = ["image_stats"]
             self.assertTrue(any("preprocessors" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_pre}, spec)))
