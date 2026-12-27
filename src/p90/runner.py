@@ -200,6 +200,7 @@ def run_trial(
 
     pre = PreprocessResult()
     has_pre = bool(spec.preprocessors or spec.preprocessor_path is not None)
+    decision_input = input_text
     if mode in {"bare", "bare_schema"}:
         # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
         runtime_payload = runtime_case_payload(case, include_input=reads_input)
@@ -214,6 +215,7 @@ def run_trial(
             with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
                 pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp), executor=executor)
                 prompt_with_facts = f"{input_text}\n\n{pre.prompt_block}" if pre.prompt_block else input_text
+                decision_input = prompt_with_facts
                 user_msg = _build_user_message(
                     spec,
                     case,
@@ -263,7 +265,7 @@ def run_trial(
     if fields:
         assert decision is not None
         try:
-            answers = decision.decide(input_text, build_questions(fields, skill_text))
+            answers = decision.decide(decision_input, build_questions(fields, skill_text))
         except DecisionError as exc:
             if mode == "distilled" and isinstance(exc, DecisionUnavailable):
                 raise  # a shipped skill's server outage is not the skill failing a case; hybrid records it

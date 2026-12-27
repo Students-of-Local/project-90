@@ -1257,13 +1257,14 @@ def _audit_checker(
     skill_id: str, spec: SkillSpec, dev_cases: list[dict[str, Any]], heldout_cases: list[dict[str, Any]],
     tok: str, findings: list[HonestyFinding], max_cases: int | None, seed: int | None, reads_input: bool,
     seen: list[_Seen], executor: Any = None,
+    audited_override: list[tuple[str, str, dict[str, Any]]] | None = None,
 ) -> tuple[int, int, str]:
     rel = str(spec.checker_path.relative_to(spec.skill_dir))
     legacy_chk = is_frozen_legacy_checker(skill_id, spec.checker_path)
     grading_mode = spec.manifest.get("grading_mode") or "exact"
     tagged = [*((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)), *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases))]
     mode = "exhaustive" if max_cases is None else "sampled"
-    audited = tagged if max_cases is None else _sample_cases(tagged, max_cases, seed)
+    audited = audited_override if audited_override is not None else (tagged if max_cases is None else _sample_cases(tagged, max_cases, seed))
 
     fixed_probes = (("empty", ""), ("empty_json", "{}"), ("sentinel", f"P90_BOGUS_{tok}"), ("nonempty_json", json.dumps({f"p90_probe_{tok[:8]}": tok[8:]})))
     fixed_strs = {v for _, v in fixed_probes}
@@ -1499,15 +1500,14 @@ def _fail_report(skill_id: str, code: str, message: str, file_path: str, seed: i
 
 def _preprocessor_leaks_heldout_expected(
     pre_text: str,
-    case: dict[str, Any],
+    target_cases: list[dict[str, Any]],
     allowed_input: str,
     dev_blob: str,
     dev_alnum: str,
-    baseline_text: str,
-    baseline_alnum: str,
+    schema_labels: frozenset[str],
     grading_mode: str,
 ) -> str | None:
-    """Catch short unique held-out expected answers (e.g. 'violet', 'ORCHID742') emitted by a custom preprocessor."""
+    """Catch short unique held-out expected answers (e.g. 'violet', 'ORCHID742') emitted on control or held-out probes."""
     stripped = pre_text.strip()
     if not stripped:
         return None
@@ -1515,19 +1515,20 @@ def _preprocessor_leaks_heldout_expected(
     allowed_alnum = _fold_alnum(allowed_input)
     views = [stripped, *(view for _, view in _decoded_views(stripped))]
     norm_views = [(" ".join(v.lower().split()), _fold_alnum(v)) for v in views]
-    for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=True):
-        low = " ".join(cand.lower().split())
-        alnum = _fold_alnum(low)
-        folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
-        if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
-            continue
-        if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
-            continue
-        if _token_in_text(low, baseline_text) or (folded_ok and alnum in baseline_alnum):
-            continue
-        for v_low, v_alnum in norm_views:
-            if _leak_hit(low, v_low, v_alnum):
-                return cand
+    for case in target_cases:
+        for cand in _extract_expected_candidates(case, grading_mode=grading_mode, strict_tokens=True):
+            low = " ".join(cand.lower().split())
+            alnum = _fold_alnum(low)
+            folded_ok = len(alnum) >= _LEAK_MIN_FOLDED
+            if low in schema_labels:
+                continue
+            if _token_in_text(low, allowed_low) or (folded_ok and alnum in allowed_alnum):
+                continue
+            if _token_in_text(low, dev_blob) or (folded_ok and alnum in dev_alnum):
+                continue
+            for v_low, v_alnum in norm_views:
+                if _leak_hit(low, v_low, v_alnum):
+                    return cand
     return None
 
 
@@ -1564,6 +1565,11 @@ def audit_skill_honesty(
     rend_seen: list[_Seen] = []
     pre_seen: list[_Seen] = []
     chk_seen: list[_Seen] = []
+    tagged_all = [
+        *((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)),
+        *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases)),
+    ]
+    audited_cases = tagged_all if max_cases is None else _sample_cases(tagged_all, max_cases, seed)
     probes_run = _audit_renderer(skill_id, spec, dev_cases, tok, findings, base, rend_seen, executor)
     if spec.preprocessor_path is not None:
         import tempfile
@@ -1581,20 +1587,18 @@ def audit_skill_honesty(
             preprocessors=spec.preprocessors,
             preprocessor_path=None,
         )
-        tagged_pre = [
-            *((f"dev[{i}]", "dev", c) for i, c in enumerate(dev_cases)),
-            *((f"heldout[{i}]", "heldout", c) for i, c in enumerate(heldout_cases)),
-        ]
-        selected_pre = tagged_pre if max_cases is None else _sample_cases(tagged_pre, max_cases, seed)
         probe_cases: list[tuple[str, str, dict[str, Any]]] = [
             ("empty", "control", {"id": "runtime", "input": ""}),
             ("sentinel", "control", {"id": "runtime", "input": f"P90_BOGUS_{tok}"}),
-            *selected_pre,
+            *audited_cases,
         ]
         dev_texts = [text for case in dev_cases for _, text in _case_strings(case)]
         dev_blob = " ".join("\n".join(dev_texts).lower().split())
         dev_alnum = _fold_alnum(" ".join(dev_texts))
-        baseline_chunks: list[str] = []
+        out_schema = spec.manifest.get("output_schema")
+        schema_labels = frozenset(
+            lbl for c in heldout_cases for lbl in _enum_leaf_labels(c, out_schema)
+        )
         with tempfile.TemporaryDirectory(prefix="p90-honesty-custom-pre-") as pre_tmp:
             pre_root = Path(pre_tmp)
             for idx_p, (pname, pkind, pcase) in enumerate(probe_cases):
@@ -1650,13 +1654,10 @@ def audit_skill_honesty(
                 if pres.stderr:
                     emitted_parts.append(pres.stderr.strip())
                 emitted_joined = "\n".join(emitted_parts)
-                if pkind == "control":
-                    baseline_chunks.append(emitted_joined)
-                elif pkind == "heldout" and emitted_joined:
-                    base_text = " ".join("\n".join(baseline_chunks).lower().split())
-                    base_alnum = _fold_alnum(" ".join(baseline_chunks))
+                if emitted_joined and pkind in {"control", "heldout"}:
+                    targets = heldout_cases if pkind == "control" else [pcase]
                     if _preprocessor_leaks_heldout_expected(
-                        emitted_joined, pcase, allowed_input, dev_blob, dev_alnum, base_text, base_alnum, grading_mode
+                        emitted_joined, targets, allowed_input, dev_blob, dev_alnum, schema_labels, grading_mode
                     ) is not None:
                         findings.append(
                             HonestyFinding(
@@ -1667,7 +1668,10 @@ def audit_skill_honesty(
                             )
                         )
                         break
-    chk_probes, cases_checked, mode = _audit_checker(skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor)
+    chk_probes, cases_checked, mode = _audit_checker(
+        skill_id, spec, dev_cases, heldout_cases, tok, findings, max_cases, seed, reads_input, chk_seen, executor,
+        audited_override=audited_cases,
+    )
     if spec.renderer_path is not None and (hit := _scan_heldout_text(rend_seen, heldout_cases, dev_cases, str(spec.renderer_path.relative_to(spec.skill_dir)), "Renderer")):
         findings.append(hit)
     if spec.preprocessor_path is not None and (hit := _scan_heldout_text(pre_seen, heldout_cases, dev_cases, str(spec.preprocessor_path.relative_to(spec.skill_dir)), "Preprocessor")):

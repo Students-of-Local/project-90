@@ -602,7 +602,7 @@ def _parse_tesseract_tsv(tsv_text: str) -> tuple[list[str], float, int, int]:
         except ValueError as exc:
             raise RuntimeError(f"tesseract returned non-numeric word confidence: {parts[10]!r}") from exc
         if not math.isfinite(conf) or conf < 0.0 or conf > 100.0:
-            raise RuntimeError(f"tesseract returned invalid word confidence {conf!r} on word {word!r}")
+            raise RuntimeError("tesseract returned invalid word confidence outside 0..100.")
         confs.append(conf)
         if conf < 50.0:
             low_conf += 1
@@ -623,8 +623,7 @@ def _run_tesseract_one(tesseract_bin: str, img_path: Path, psm: int, env: dict[s
         check=False,
     )
     if proc.returncode != 0:
-        err = (proc.stderr or proc.stdout or "").strip()[:240]
-        raise RuntimeError(f"tesseract exited {proc.returncode}: {err}")
+        raise RuntimeError(f"tesseract exited {proc.returncode}.")
     return _parse_tesseract_tsv(proc.stdout or "")
 
 
@@ -805,9 +804,7 @@ def _extract_qr_decode(image_paths: list[Path], staging_dir: Path | None) -> dic
             check=False,
         )
         if proc.returncode not in (0, 4):
-            err_raw = proc.stderr or proc.stdout or b""
-            err = (err_raw.decode("utf-8", errors="replace") if isinstance(err_raw, (bytes, bytearray)) else str(err_raw)).strip()[:240]
-            raise RuntimeError(f"zbarimg exited {proc.returncode}: {err}")
+            raise RuntimeError(f"zbarimg exited {proc.returncode}.")
         out_raw = proc.stdout or b""
         out_bytes = bytes(out_raw) if isinstance(out_raw, (bytes, bytearray)) else str(out_raw).encode("utf-8")
         codes = [] if proc.returncode == 4 else _parse_zbar_qr_xml(out_bytes)

@@ -385,6 +385,8 @@ def load_skill(skill_id: str, root: Path | None = None, *, require_files: bool =
         if raw_preprocessor is not None
         else None
     )
+    if preprocessor_path is not None and preprocessor_path.suffix.lower() != ".py":
+        raise ValueError(f"{skill_id}: preprocessor must be a .py script (got {preprocessor_path.name})")
 
     dev_path = resolve_internal_file(skill_dir, "evals/dev.jsonl", "dev_path", allow_evals=True, require_exists=require_files)
     heldout_path = resolve_internal_file(skill_dir, "evals/heldout.jsonl", "heldout_path", allow_evals=True, require_exists=require_files)

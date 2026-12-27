@@ -913,10 +913,10 @@ sys.exit(1)
             res_default = run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
             self.assertFalse(res_default.passed)
             self.assertNotIn("TOP_SECRET_VALUE", res_default.output)
+            # Without bwrap and without an explicit executor, run_preprocessor fails closed (never runs unsandboxed on host)
             with mock.patch.object(p90_sandbox, "sandbox_available", return_value=False):
-                res_hook = run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
-            self.assertFalse(res_hook.passed)
-            self.assertNotIn("TOP_SECRET_VALUE", res_hook.output)
+                with self.assertRaises(RuntimeError):
+                    run_preprocessor(escape_script, {"id": "runtime", "input": "x"})
 
             # 2. Factory CHECK_DRIVER (executor path) delivers facts to check_runtime(case_input, output, facts=None)
             drv_checker = root / "check.py"
@@ -1103,6 +1103,161 @@ sys.exit(1)
                 with self.assertRaises(RuntimeError):
                     run_case_preprocess(load_skill(f"bad-json-{idx_bad}", repo_bad), {"id": "d-1", "input": "a"})
                 self.assertFalse(audit_skill_honesty(f"bad-json-{idx_bad}", repo_bad).passed)
+
+            # 7. R7 regressions: control-probe leak exemption, oversized stdout/stderr, CHECK_DRIVER tolerance/pos-only,
+            #    non-.py preprocessor rejected at load/validate, decision backend receives facts, sanitized OCR errors
+            ctrl_leak_pre = (
+                "import argparse, json\n"
+                "from pathlib import Path\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True)\n"
+                "case = json.loads(Path(ap.parse_args().case).read_text(encoding='utf-8'))\n"
+                "inp = case.get('input', '')\n"
+                "ctx = ('ORCH' + 'ID742') if (inp == '' or 'mystery box' in inp) else ''\n"
+                "print(json.dumps({'prompt_context': ctx}))\n"
+            )
+            repo_ctrl = root / "ctrl_leak_repo"
+            _write_mini_repo(
+                repo_ctrl,
+                "ctrl-leak",
+                preprocessor_code=ctrl_leak_pre,
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "plain box", "expected": {"label": "amber"}}],
+                heldout_cases=[{"id": "h-1", "input": "mystery box", "expected": {"label": "ORCHID742"}}],
+                runtime_reads_input=True,
+            )
+            rep_ctrl = audit_skill_honesty("ctrl-leak", repo_ctrl)
+            self.assertFalse(rep_ctrl.passed)
+            self.assertIn("HONESTY_PREPROCESSOR_LEAKS_EXPECTED", {f.code for f in rep_ctrl.findings})
+
+            # Oversized leading-whitespace stdout and oversized stderr fail closed with exit 125
+            ws_flood = root / "ws_flood.py"
+            ws_flood.write_text(
+                "import argparse, sys\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "sys.stdout.write(' ' * 140000 + '{\"facts\": {}}')\n",
+                encoding="utf-8",
+            )
+            res_ws = run_preprocessor(ws_flood, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_ws.passed)
+            self.assertEqual(res_ws.exit_code, 125)
+            err_flood = root / "err_flood.py"
+            err_flood.write_text(
+                "import argparse, sys\n"
+                "ap = argparse.ArgumentParser(); ap.add_argument('--case', required=True); ap.parse_args()\n"
+                "sys.stderr.write('E' * 70000)\n"
+                "print('{\"facts\": {}}')\n",
+                encoding="utf-8",
+            )
+            res_ef = run_preprocessor(err_flood, {"id": "runtime", "input": "x"}, executor=_local_exec)
+            self.assertFalse(res_ef.passed)
+            self.assertEqual(res_ef.exit_code, 125)
+
+            # CHECK_DRIVER preserves unrelated 3rd param (tolerance=0.1) AND supports positional-only facts
+            (root / "tol_dir").mkdir(parents=True, exist_ok=True)
+            tol_checker = root / "tol_dir" / "check.py"
+            tol_checker.write_text(
+                "import json\n"
+                "def check_runtime(case_input, output, tolerance=0.1):\n"
+                "    return [] if isinstance(tolerance, float) and tolerance > 0 else ['FIX: clobbered tolerance']\n"
+                "def check_grade(case, output): return []\n",
+                encoding="utf-8",
+            )
+            tol_res = run_checker(
+                tol_checker, "runtime", {"id": "c1", "input": "x"}, "{}",
+                include_input=True, facts={"text_extract": {}}, executor=_local_exec,
+            )
+            self.assertTrue(tol_res.passed, tol_res.output)
+
+            (root / "pos_dir").mkdir(parents=True, exist_ok=True)
+            pos_facts_checker = root / "pos_dir" / "check.py"
+            pos_facts_checker.write_text(
+                "import json\n"
+                "def check_runtime(case_input, output, facts, /):\n"
+                "    return [] if (facts or {}).get('k') == 7 else ['FIX: missing pos-only facts']\n"
+                "def check_grade(case, output): return []\n",
+                encoding="utf-8",
+            )
+            pos_res = run_checker(
+                pos_facts_checker, "runtime", {"id": "c1", "input": "x"}, "{}",
+                include_input=True, facts={"k": 7}, executor=_local_exec,
+            )
+            self.assertTrue(pos_res.passed, pos_res.output)
+
+            # Non-.py preprocessor rejected at load_skill / validate_skill time
+            repo_rs = root / "rs_pre_repo"
+            sdir_rs = _write_mini_repo(
+                repo_rs,
+                "rs-pre",
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "a", "expected": {"label": "x"}}],
+                heldout_cases=[{"id": "h-1", "input": "b", "expected": {"label": "y"}}],
+                runtime_reads_input=True,
+            )
+            (sdir_rs / "scripts" / "preprocess.rs").write_text("fn main() {}\n", encoding="utf-8")
+            mf_rs = json.loads((sdir_rs / "manifest.json").read_text(encoding="utf-8"))
+            mf_rs["preprocessor"] = "scripts/preprocess.rs"
+            (sdir_rs / "manifest.json").write_text(json.dumps(mf_rs, indent=2), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_skill("rs-pre", repo_rs)
+
+            # Hybrid decision backend receives preprocessed facts prompt
+            seen_dec_inputs: list[str] = []
+
+            class _FakeDecision:
+                last_latency_ms = 1.0
+                base_url = "http://fake"
+                def decide(self, text, questions):
+                    seen_dec_inputs.append(text)
+                    return {}
+
+            repo_hyb = root / "hyb_repo"
+            _write_mini_repo(
+                repo_hyb,
+                "hyb-pre",
+                preprocessors=["text_extract"],
+                checker_code=label_checker,
+                dev_cases=[{"id": "d-1", "input": "Pay $42.50", "expected": {"label": "ok"}}],
+                heldout_cases=[{"id": "h-1", "input": "Pay $99.00", "expected": {"label": "ok"}}],
+                runtime_reads_input=True,
+            )
+            mf_hyb = json.loads((repo_hyb / "skills" / "hyb-pre" / "manifest.json").read_text(encoding="utf-8"))
+            mf_hyb["output_schema"] = {
+                "type": "object",
+                "required": ["label"],
+                "properties": {"label": {"type": "string", "enum": ["ok", "no"]}},
+            }
+            (repo_hyb / "skills" / "hyb-pre" / "manifest.json").write_text(json.dumps(mf_hyb, indent=2), encoding="utf-8")
+            run_trial(
+                load_skill("hyb-pre", repo_hyb),
+                {"id": "h-1", "input": "Pay $99.00", "expected": {"label": "ok"}},
+                _FakeBackend([json.dumps({"label": "ok"})]),
+                model="LFM3-1.7B",
+                mode="hybrid",
+                seed=1,
+                temperature=0.0,
+                max_tokens=64,
+                max_attempts=1,
+                think=False,
+                decision=_FakeDecision(),
+            )
+            self.assertEqual(len(seen_dec_inputs), 1)
+            self.assertIn("[PREPROCESSED FACTS]", seen_dec_inputs[0])
+            self.assertIn("9900", seen_dec_inputs[0])
+
+            # Sanitized OCR error messages never echo stdout or recognized word text
+            from p90.preprocess import _extract_ocr_tesseract, _parse_tesseract_tsv
+            hdr = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+            with self.assertRaises(RuntimeError) as ctx_tsv:
+                _parse_tesseract_tsv(hdr + "5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t999\tSECRET_WORD_XYZ\n")
+            self.assertNotIn("SECRET_WORD_XYZ", str(ctx_tsv.exception))
+            tiny_png = root / "tiny_ocr.png"
+            _write_pure_png(tiny_png, 8, 8, (10, 10, 10), (240, 240, 240))
+            with mock.patch("shutil.which", return_value="/usr/bin/fake"), mock.patch(
+                "subprocess.run", return_value=mock.Mock(returncode=1, stdout="SECRET_RECEIPT_LINE", stderr="")
+            ):
+                with self.assertRaises(RuntimeError) as ctx_ocr:
+                    _extract_ocr_tesseract([tiny_png], root)
+            self.assertNotIn("SECRET_RECEIPT_LINE", str(ctx_ocr.exception))
 
 
 if __name__ == "__main__":

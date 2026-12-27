@@ -252,8 +252,8 @@ def main():
     # Bound before the checker loads, so rebinding these names in their modules or in builtins changes nothing here.
     dumps, write, flush, leave, kind, size, text = json.dumps, os.write, sys.__stdout__.flush, os._exit, type, len, str
     quiet, buffer, get, sig = contextlib.redirect_stdout, io.StringIO, getattr, inspect.signature
-    pos_kinds = (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    var_pos, var_kw = inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD
+    pos_only = inspect.Parameter.POSITIONAL_ONLY
+    var_kw = inspect.Parameter.VAR_KEYWORD
     spec = importlib.util.spec_from_file_location("p90_check", "scripts/check.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["p90_check"] = module
@@ -277,10 +277,16 @@ def main():
                     found = fn(case, output)
                 elif "facts" in case:
                     params = list(sig(fn).parameters.values())
-                    if any(p.name == "facts" or p.kind == var_kw for p in params):
+                    facts_idx = next((i for i, p in enumerate(params) if p.name == "facts"), None)
+                    if facts_idx is not None:
+                        if params[facts_idx].kind == pos_only and facts_idx == 2:
+                            found = fn(case["input"], output, case["facts"])
+                        elif params[facts_idx].kind != pos_only:
+                            found = fn(case["input"], output, facts=case["facts"])
+                        else:
+                            found = fn(case["input"], output)
+                    elif any(p.kind == var_kw for p in params):
                         found = fn(case["input"], output, facts=case["facts"])
-                    elif len([p for p in params if p.kind in pos_kinds]) >= 3 or any(p.kind == var_pos for p in params):
-                        found = fn(case["input"], output, case["facts"])
                     else:
                         found = fn(case["input"], output)
                 else:
@@ -624,16 +630,38 @@ def run_renderer(
         return CheckResult(passed=proc.returncode == 0, output=combined, exit_code=proc.returncode)
 
 
-# Immutable-audit-hook driver for custom scripts/preprocess.py: blocks all network, process spawning,
-# dynamic library loading, filesystem writes, and reads outside staging_dir + Python stdlib prefixes.
+_MAX_PREPROCESSOR_STDOUT_BYTES = 131_072
+_MAX_PREPROCESSOR_STDERR_BYTES = 65_536
+
+# Immutable-audit-hook + bounded-stream driver for custom scripts/preprocess.py:
+# blocks network, process spawning, dynamic libraries, filesystem writes, reads outside
+# staging_dir + Python's isolated sys.path library dirs, and runaway stdout/stderr streams.
 _PREPROCESS_CONFINED_DRIVER = """import os, runpy, sys
+class _BoundedStream:
+    def __init__(self, inner, limit):
+        self._inner = inner
+        self._limit = limit
+        self._count = 0
+    def write(self, s):
+        if isinstance(s, bytes):
+            n = len(s)
+        else:
+            n = len(str(s).encode("utf-8"))
+        self._count += n
+        if self._count > self._limit:
+            os._exit(125)
+        return self._inner.write(s)
+    def flush(self):
+        return self._inner.flush()
+    def isatty(self):
+        return False
 def _run():
     script_rel = sys.argv[1]
     case_arg = sys.argv[2]
     staging = os.path.realpath(".")
     ro_roots = tuple(
         os.path.realpath(p)
-        for p in {staging, sys.prefix, sys.base_prefix, sys.exec_prefix, sys.base_exec_prefix, *sys.path}
+        for p in {staging, *sys.path}
         if p and os.path.exists(p)
     )
     script_abs = os.path.realpath(script_rel)
@@ -653,7 +681,7 @@ def _run():
         "os.remove", "os.unlink", "os.rmdir", "os.mkdir", "os.rename", "os.replace",
         "os.chmod", "os.chown", "os.symlink", "os.link", "os.truncate", "os.utime",
         "shutil.copyfile", "shutil.copymode", "shutil.copystat", "shutil.rmtree", "shutil.move",
-        "dlopen", "c_call",
+        "dlopen",
     })
     def _hook(event, args):
         if event in blocked_events or any(event.startswith(p) for p in blocked_prefixes):
@@ -674,6 +702,8 @@ def _run():
             target = args[0] if args else "."
             if target is not None and not _in_roots(target):
                 raise PermissionError(f"preprocessor sandbox blocked {event} outside staging")
+    sys.stdout = _BoundedStream(sys.stdout, 131072)
+    sys.stderr = _BoundedStream(sys.stderr, 65536)
     sys.argv = [script_abs, "--case", case_arg]
     sys.addaudithook(_hook)
     runpy.run_path(script_abs, run_name="__main__")
@@ -689,13 +719,11 @@ def run_preprocessor(
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     executor: Executor | None = None,
 ) -> CheckResult:
-    """Invoke a skill's pure-Python preprocessor with read-only staging-only confinement.
+    """Invoke a skill's pure-Python preprocessor inside bubblewrap (or an explicit executor).
 
-    Uses the caller's `executor` when provided, otherwise automatically uses the bubblewrap
-    `sandbox_executor()` whenever available on the host, and ALWAYS enforces an immutable
-    `sys.addaudithook` driver (`python3 -I`) blocking network, process spawning, writes, and
-    reads outside the staging directory and Python stdlib. Receives ONLY stripped runtime input
-    and built-in facts (never expected/ground_truth/real id).
+    Fails closed when no explicit `executor` is provided and bubblewrap (`bwrap` + `prlimit`)
+    is unavailable. Also enforces an immutable `sys.addaudithook` + bounded-stream driver
+    inside `python3 -I`. Receives ONLY stripped runtime input and built-in facts.
     """
     if preprocessor_path.suffix.lower() != ".py":
         raise ValueError(f"Custom preprocessor must be a .py script: {preprocessor_path.name}")
@@ -706,22 +734,21 @@ def run_preprocessor(
     )
     eff_executor = executor
     if eff_executor is None:
-        try:
-            from p90.factory.sandbox import sandbox_available, sandbox_executor
+        from p90.factory.sandbox import sandbox_available, sandbox_executor
 
-            if sandbox_available():
-                eff_executor = sandbox_executor()
-        except Exception:
-            eff_executor = None
+        if not sandbox_available():
+            raise RuntimeError(
+                "Custom scripts/preprocess.py requires bubblewrap (`bwrap` + `prlimit`) or an explicit sandbox executor."
+            )
+        eff_executor = sandbox_executor()
 
     with tempfile.TemporaryDirectory(prefix="p90-preproc-") as tmp:
         staging_dir = Path(tmp)
         staged = _stage_script(preprocessor_path, staging_dir)
         case_file = staging_dir / "case.json"
         case_file.write_text(json.dumps(safe_payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        py_bin = "python3" if eff_executor is not None else sys.executable
         cmd = [
-            py_bin,
+            "python3",
             "-I",
             "-c",
             _PREPROCESS_CONFINED_DRIVER,
@@ -729,6 +756,15 @@ def run_preprocessor(
             _arg(case_file, staging_dir, eff_executor),
         ]
         proc = _execute(cmd, staging_dir, timeout, eff_executor)
-        stdout = (proc.stdout or "").strip()
-        stderr = (proc.stderr or "").strip()
-        return CheckResult(passed=proc.returncode == 0, output=stdout, exit_code=proc.returncode, stderr=stderr)
+        raw_stdout = proc.stdout or ""
+        raw_stderr = proc.stderr or ""
+        if len(raw_stdout.encode("utf-8")) > _MAX_PREPROCESSOR_STDOUT_BYTES:
+            return CheckResult(passed=False, output="", exit_code=125, stderr="preprocessor stdout exceeded byte limit")
+        if len(raw_stderr.encode("utf-8")) > _MAX_PREPROCESSOR_STDERR_BYTES:
+            return CheckResult(passed=False, output="", exit_code=125, stderr="preprocessor stderr exceeded byte limit")
+        return CheckResult(
+            passed=proc.returncode == 0,
+            output=raw_stdout,
+            exit_code=proc.returncode,
+            stderr=raw_stderr.strip(),
+        )
