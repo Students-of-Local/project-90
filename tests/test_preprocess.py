@@ -1579,22 +1579,26 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             bad_sha["builtin_preprocessor_sha256"] = "0" * 64
             self.assertTrue(any("builtin_preprocessor_sha256" in r for r in provenance_reasons("prov-skill", {"mode": "distilled", "provenance": bad_sha}, spec)))
 
-            # Isolate preprocess.py mtime check: skills/ is OLDER than catalog.json, while preprocess.py is NEWER
+            # Authoritative content-digest freshness: equal/newer preprocess.py mtime does NOT force rebuild when digest matches
             import p90.preprocess as _pre_mod
             pre_mtime = Path(_pre_mod.__file__).stat().st_mtime
             cat_root = root / "cat_isolated"
             (cat_root / "site").mkdir(parents=True)
             (cat_root / "skills").mkdir(parents=True)
             cat_file = cat_root / "site" / "catalog.json"
-            cat_file.write_text('{"skills":[],"stats":{}}', encoding="utf-8")
+            base_cat = {"skills": [], "stats": {"total_tasks": 7}}
+            cat_file.write_text(
+                json.dumps({**base_cat, "builtin_preprocessor_sha256": _current_builtin_preprocessor_sha256()}),
+                encoding="utf-8",
+            )
             os.utime(cat_root / "skills", (pre_mtime - 200.0, pre_mtime - 200.0))
             os.utime(cat_file, (pre_mtime - 100.0, pre_mtime - 100.0))
-            self.assertFalse(_catalog_cache_fresh(cat_root, cat_file))
-            os.utime(cat_file, (pre_mtime + 100.0, pre_mtime + 100.0))
             self.assertTrue(_catalog_cache_fresh(cat_root, cat_file))
+            with mock.patch("p90.catalog.build_catalog", side_effect=AssertionError("matching digest must hit cache even when preprocess.py is newer")):
+                cached_older = load_fast_catalog(cat_root)
+                self.assertEqual(cached_older["stats"]["total_tasks"], 7)
 
             # Content-digest invalidation: future timestamp still triggers rebuild when ONLY builtin_preprocessor_sha256 mismatches
-            base_cat = {"skills": [], "stats": {"total_tasks": 7}}
             cat_file.write_text(
                 json.dumps({**base_cat, "builtin_preprocessor_sha256": "0" * 64}),
                 encoding="utf-8",
@@ -1736,12 +1740,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             p_dash_b = subprocess.run([sys.executable, "-B", "-c", verify_snip], env=env_pyc, capture_output=True, text=True, check=False)
             self.assertEqual(p_dash_b.returncode, 0, p_dash_b.stderr)
 
-    def test_16bit_rgb_trns_tail_boundary_and_override_images(self) -> None:
-        """Regression tests for R38 F1 (16-bit RGB+tRNS bytes+memoryview tail) and architect-F1 (override_images threading)."""
+    def test_16bit_rgb_trns_tail_boundary(self) -> None:
+        """Pillow-only regression for R38 F1 (16-bit RGB+tRNS bytes+memoryview tail) and malformed tRNS validation."""
         try:
             import PIL.Image  # noqa: F401
         except ImportError:
-            self.skipTest("Pillow required for 16-bit RGB+tRNS and override_images tests")
+            self.skipTest("Pillow required for 16-bit RGB+tRNS decoder tests")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1813,8 +1817,16 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 _open_bounded_rgb(png_trunc)
 
-            # 2. run_trial(..., override_images=[dark_png]) threads override_images into run_case_preprocess
-            #    both with no case["images"] and when case["images"] points to a conflicting light_png.
+    def test_override_images_enhance_and_staging_isolation(self) -> None:
+        """Pillow+NumPy regression for override_images threading with image_enhance and staging dir isolation."""
+        try:
+            import PIL.Image  # noqa: F401
+            import numpy  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow and NumPy required for image_enhance override tests")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
             skill_dir = root / "skills" / "ovr_skill"
             assets_dir = skill_dir / "evals" / "assets"
             assets_dir.mkdir(parents=True)
@@ -1876,7 +1888,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                         tok_per_sec=100.0,
                     )
 
-            # 2a. External image with no case["images"]
+            # 1. External image with no case["images"]
             b1 = _CaptureBackend()
             rec1 = run_trial(
                 spec_ovr,
@@ -1898,7 +1910,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertIn('"width":48', user_parts1[0]["text"])
             self.assertIn('"enhanced_count":1', user_parts1[0]["text"])
 
-            # 2b. Conflicting case["images"] (light.png) must be overridden by dark_png in both facts and multimodal payload
+            # 2. Conflicting case["images"] (light.png) overridden by dark_png in both facts and multimodal payload
             b2 = _CaptureBackend()
             rec2 = run_trial(
                 spec_ovr,
@@ -1920,20 +1932,134 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertIn('"tone":"dark"', user_parts2[0]["text"])
             self.assertEqual(len([p for p in user_parts2 if p.get("type") == "image_url"]), 1)
 
-            # 2c. Explicit empty override_images=() clears case["images"] cleanly
-            pre_empty = run_case_preprocess(
+            # 3. Reusing staging_dir with reversed prior outputs never overwrites unread inputs (architect-F3)
+            shared_stage = root / "shared_stage"
+            pre_a = run_case_preprocess(
                 spec_ovr,
-                {"id": "live3", "input": "inspect empty", "images": ["evals/assets/light.png"]},
-                override_images=(),
+                {"id": "s1", "input": "two"},
+                staging_dir=shared_stage,
+                override_images=(dark_png, light_png),
             )
-            self.assertEqual(pre_empty.facts["image_stats"]["count"], 0)
-            self.assertEqual(pre_empty.facts["image_enhance"]["enhanced_count"], 0)
+            self.assertEqual(len(pre_a.enhanced_images), 2)
+            bytes_first = pre_a.enhanced_images[0].read_bytes()
+            bytes_second = pre_a.enhanced_images[1].read_bytes()
+            pre_b = run_case_preprocess(
+                spec_ovr,
+                {"id": "s2", "input": "reversed"},
+                staging_dir=shared_stage,
+                override_images=(pre_a.enhanced_images[1], pre_a.enhanced_images[0]),
+            )
+            self.assertEqual(pre_a.enhanced_images[0].read_bytes(), bytes_first)
+            self.assertEqual(pre_a.enhanced_images[1].read_bytes(), bytes_second)
+            self.assertEqual([img["tone"] for img in pre_b.facts["image_stats"]["images"]], ["light", "dark"])
 
-            # 2d. text_extract-only skill ignores case["images"] without failing on missing/oversized images
+    def test_r39_text_formula_date_trns_and_empty_override(self) -> None:
+        """Dependency-free regressions for R39 findings (TOTAL =US$50, Q1!B4, semicolon IF, date+in, bad tRNS, empty override)."""
+        # 1. Prose label assignment whitespace matrix (spec-standards-F6)
+        for sample in ("TOTAL=US$50", "TOTAL =US$50", "TOTAL = US$50"):
+            anc = extract_text_anchors(sample)
+            self.assertEqual([a["cents"] for a in anc["amounts"]], [5000], f"failed for {sample!r}: {anc}")
+            self.assertEqual(anc["cell_refs"], [], f"unexpected cell_refs for {sample!r}: {anc}")
+
+        # 2. Sheet qualifiers excluded from cell_refs inside formulas (security-blast-F3)
+        q_anc = extract_text_anchors("=SUM(Q1!B4,Q2!B4)")
+        self.assertEqual(q_anc["cell_refs"], ["B4"])
+        self.assertEqual(q_anc["sheet_names"], ["Q1", "Q2"])
+
+        # 3. Semicolon-separated formulas keep formula context inside parens (security-blast-F4)
+        for formula in ("=IF(A1>0;AAA$12;AAA$13)", "=IF(A1>0,AAA$12,AAA$13)"):
+            f_anc = extract_text_anchors(formula)
+            self.assertEqual(f_anc["cell_refs"], ["A1", "AAA$12", "AAA$13"], f"failed for {formula!r}: {f_anc}")
+            self.assertEqual(f_anc["amounts"], [], f"fabricated currency for {formula!r}: {f_anc}")
+
+        # 4. Date spans excluded from unit_nums so `03/14/2026 in Boston` does not emit 2026 inches (spec-standards-F7)
+        d_anc = extract_text_anchors("Meeting on 03/14/2026 in Boston with 12 in beam")
+        self.assertIn("03/14/2026", d_anc["dates"])
+        self.assertEqual(d_anc["unit_numbers"], [{"value": "12", "unit": "in"}])
+
+        # 5. Malformed 8-byte tRNS on 16-bit truecolor PNG rejected by both shared validator and stdlib parser (security-blast-F5)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rows_16 = b"".join(b"\x00" + struct.pack(">HHH", 0x0400, 0x0800, 0x0C00) * 4 for _ in range(4))
+            bad_trns = root / "bad_trns8.png"
+            bad_trns.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 0))
+                + _mk_chunk(b"tRNS", b"\x00" * 8)
+                + _mk_chunk(b"IDAT", zlib.compress(rows_16))
+                + _mk_chunk(b"IEND", b"")
+            )
+            self.assertIsNone(_pure_python_png_stats(bad_trns))
+            with self.assertRaises(RuntimeError):
+                _extract_image_stats([bad_trns])
+
+            # 6. Empty override_images=() through full run_trial clears case["images"] in both facts and user message (spec-standards-F9)
+            skill_dir = root / "skills" / "empty_ovr"
+            assets_dir = skill_dir / "evals" / "assets"
+            assets_dir.mkdir(parents=True)
+            _write_pure_png(assets_dir / "light.png", 16, 16, (240, 240, 240), (240, 240, 240))
+            (skill_dir / "SKILL.md").write_text("Return JSON.\n", encoding="utf-8")
+            (skill_dir / "scripts").mkdir()
+            (skill_dir / "scripts" / "check.py").write_text(
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    return [] if (facts or {}).get('image_stats', {}).get('count') == 0 else ['FIX: expected 0 images']\n"
+                "def check_grade(case, output):\n"
+                "    return []\n",
+                encoding="utf-8",
+            )
             (skill_dir / "manifest.json").write_text(
                 json.dumps(
                     {
-                        "id": "ovr_skill",
+                        "id": "empty_ovr",
+                        "name": "Empty Override Skill",
+                        "version": "1.0.0",
+                        "domain": "vision",
+                        "max_params_b": 3.0,
+                        "bare_prompt": "Inspect.",
+                        "runtime_reads_input": True,
+                        "preprocessors": ["image_stats"],
+                        "checker": "scripts/check.py",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (skill_dir / "evals" / "dev.jsonl").write_text('{"id":"d1","input":"x"}\n', encoding="utf-8")
+            (skill_dir / "evals" / "heldout.jsonl").write_text('{"id":"h1","input":"x"}\n', encoding="utf-8")
+            spec_empty = load_skill("empty_ovr", root=root)
+
+            class _EmptyCapBackend:
+                def __init__(self) -> None:
+                    self.seen_messages: list[list[dict]] = []
+
+                def chat(self, *, model, messages, seed, temperature, max_tokens, think=None, response_schema=None, schema_name=None):
+                    self.seen_messages.append(messages)
+                    return ChatResponse(content="{}", thinking="", latency_ms=1.0, tokens_in=5, tokens_out=2, tok_per_sec=100.0)
+
+            b_empty = _EmptyCapBackend()
+            rec_empty = run_trial(
+                spec_empty,
+                {"id": "e1", "input": "no images", "images": ["evals/assets/light.png"]},
+                b_empty,
+                "stub-model",
+                mode="distilled",
+                seed=1,
+                temperature=0.0,
+                max_tokens=32,
+                max_attempts=1,
+                think=False,
+                skip_grade=True,
+                override_images=(),
+            )
+            self.assertTrue(rec_empty.runtime_passed, rec_empty.runtime_log)
+            user_content = b_empty.seen_messages[0][1]["content"]
+            self.assertIsInstance(user_content, str)
+            self.assertIn('"count":0', user_content)
+
+            # 7. text_extract-only skill ignores case["images"] without failing on missing images
+            (skill_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "id": "empty_ovr",
                         "name": "Text Only Skill",
                         "version": "1.0.0",
                         "domain": "text",
@@ -1946,7 +2072,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            spec_txt = load_skill("ovr_skill", root=root)
+            spec_txt = load_skill("empty_ovr", root=root)
             pre_txt = run_case_preprocess(
                 spec_txt,
                 {"id": "t1", "input": "Total $42.50 on 2026-12-27", "images": ["evals/assets/does_not_exist.png"]},

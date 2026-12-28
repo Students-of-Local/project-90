@@ -1539,9 +1539,6 @@ def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
         return False
     try:
         cat_mtime = catalog_path.stat().st_mtime
-        preproc_src = Path(__file__).resolve().parent / "preprocess.py"
-        if preproc_src.exists() and preproc_src.stat().st_mtime >= cat_mtime:
-            return False
         for rel in ("registry/tasks.json", "registry/domains", "skills", "results"):
             p = root / rel
             if not p.exists():

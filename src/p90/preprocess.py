@@ -219,6 +219,12 @@ def _scan_quoted_formula_string(text: str, start: int, limit: int) -> int | None
     return None
 
 
+_PROSE_ASSIGN_CURRENCY_RE = re.compile(
+    r"^[+-]?(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A)?\$|[€£¥]|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|RM))\d+(?:,\d{3})*(?:\.\d+)?$",
+    re.I,
+)
+
+
 def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
     """Find O(n) spans of explicit spreadsheet formulas (`=...` or `FUNC(...)`) and their quoted string literals."""
     n = len(text)
@@ -240,7 +246,7 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
             last_nonspace = "="
             while j < n:
                 cj = text[j]
-                if cj in ("\n", "\r", ";"):
+                if cj in ("\n", "\r") or (cj == ";" and depth == 0):
                     break
                 if cj == '"':
                     str_end = _scan_quoted_formula_string(text, j, n)
@@ -261,11 +267,14 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
                     j += 1
                 elif cj == "," and depth == 0:
                     break
+                elif cj == ";" and depth > 0:
+                    last_nonspace = cj
+                    j += 1
                 elif cj in _HSPACE_CHARS_SET:
                     k = j
                     while k < n and text[k] in _HSPACE_CHARS_SET:
                         k += 1
-                    if k >= n or text[k] in ("\n", "\r", ";"):
+                    if k >= n or text[k] in ("\n", "\r") or (text[k] == ";" and depth == 0):
                         break
                     if depth > 0 or text[k] in _FORMULA_OP_CHARS or last_nonspace in _FORMULA_OP_CHARS or last_nonspace == ",":
                         j = k
@@ -277,7 +286,15 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
                 else:
                     break
             if j > start + 1:
-                spans.append((start, j))
+                # Reject prose label assignments like `TOTAL =US$50` where a word + whitespace precedes `=`
+                # and the entire RHS is a bare signed currency literal with no formula operators.
+                p_prev = start - 1
+                while p_prev >= 0 and text[p_prev] in _HSPACE_CHARS_SET:
+                    p_prev -= 1
+                preceded_by_label = p_prev >= 0 and (text[p_prev].isalnum() or text[p_prev] == "_")
+                rhs = text[start + 1 : j].rstrip(".")
+                if not (preceded_by_label and _PROSE_ASSIGN_CURRENCY_RE.fullmatch(rhs)):
+                    spans.append((start, j))
             i = max(j, i + 1)
             continue
         if ch == "(" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
@@ -333,6 +350,12 @@ def _accept_cell_ref(
         return False
     next_ch = text[me] if me < len(text) else ""
     if next_ch == "(":
+        return False
+    # Exclude sheet qualifiers (e.g. Q1!B4 or Q1 !B4) from cell references even inside formulas
+    k_next = me
+    while k_next < len(text) and text[k_next] in _HSPACE_CHARS_SET:
+        k_next += 1
+    if k_next < len(text) and text[k_next] == "!":
         return False
     m = _CELL_PARTS_RE.fullmatch(token)
     if not m:
@@ -476,6 +499,8 @@ def _assert_png_chunks_valid(path: Path) -> tuple[int, int, bool]:
         if sig != b"\x89PNG\r\n\x1a\n":
             raise RuntimeError(f"Invalid PNG signature in {path.name!r}.")
         saw_ihdr = False
+        saw_plte = False
+        plte_entries = 0
         saw_idat = False
         saw_iend = False
         has_trns = False
@@ -509,9 +534,25 @@ def _assert_png_chunks_valid(path: Path) -> tuple[int, int, bool]:
                     raise RuntimeError(
                         f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_IMAGE_DIM} side / {_MAX_PNG_PIXELS} pixel limits."
                     )
+            elif ctype == b"PLTE":
+                if not saw_ihdr or saw_plte or saw_idat or length == 0 or (length % 3) != 0 or length > 768:
+                    raise RuntimeError(f"Invalid PNG PLTE chunk in {path.name!r}.")
+                saw_plte = True
+                plte_entries = length // 3
             elif ctype == b"tRNS":
-                if not saw_ihdr:
-                    raise RuntimeError(f"PNG tRNS before IHDR in {path.name!r}.")
+                if not saw_ihdr or saw_idat or has_trns:
+                    raise RuntimeError(f"Invalid PNG tRNS chunk placement or duplicate in {path.name!r}.")
+                if ihdr_color_type == 0:
+                    if length != 2:
+                        raise RuntimeError(f"Invalid PNG grayscale tRNS chunk length {length} in {path.name!r}.")
+                elif ihdr_color_type == 2:
+                    if length != 6:
+                        raise RuntimeError(f"Invalid PNG truecolor tRNS chunk length {length} in {path.name!r}.")
+                elif ihdr_color_type == 3:
+                    if not saw_plte or length == 0 or length > plte_entries or length > 256:
+                        raise RuntimeError(f"Invalid PNG indexed tRNS chunk length {length} in {path.name!r}.")
+                else:
+                    raise RuntimeError(f"PNG tRNS chunk forbidden for color type {ihdr_color_type} in {path.name!r}.")
                 has_trns = True
             elif ctype == b"IDAT":
                 if not saw_ihdr:
@@ -880,6 +921,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     interlace = 0
     saw_ihdr = False
     saw_plte = False
+    saw_trns = False
+    saw_idat = False
     saw_iend = False
     idat = bytearray()
     palette: list[tuple[int, int, int]] = []
@@ -928,19 +971,27 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
             for i in range(0, length, 3):
                 palette.append((chunk[i], chunk[i + 1], chunk[i + 2]))
         elif ctype == b"tRNS":
-            if not saw_ihdr:
+            if not saw_ihdr or saw_idat or saw_trns:
                 return None
             if color_type == 3:
                 if not saw_plte or length == 0 or length > len(palette) or length > 256:
                     return None
                 trns_palette = list(chunk)
-            elif color_type == 0 and len(chunk) == 2:
+            elif color_type == 0:
+                if len(chunk) != 2:
+                    return None
                 trns_gray = struct.unpack(">H", chunk)[0]
-            elif color_type == 2 and len(chunk) == 6:
+            elif color_type == 2:
+                if len(chunk) != 6:
+                    return None
                 trns_rgb = struct.unpack(">HHH", chunk)
+            else:
+                return None
+            saw_trns = True
         elif ctype == b"IDAT":
             if not saw_ihdr:
                 return None
+            saw_idat = True
             idat.extend(chunk)
         elif ctype == b"IEND":
             if length != 0:
@@ -1229,8 +1280,10 @@ def _enhance_images(image_paths: list[Path], staging_dir: Path | None) -> list[P
     except ImportError as exc:
         raise RuntimeError("image_enhance requires Pillow and NumPy to be installed.") from exc
 
-    out_dir = staging_dir / "enhanced"
-    out_dir.mkdir(parents=True, exist_ok=True)
+    import tempfile
+
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(tempfile.mkdtemp(prefix="enhanced-", dir=str(staging_dir)))
     enhanced: list[Path] = []
     for idx, path in enumerate(image_paths, start=1):
         rgb = _open_bounded_rgb(path)
@@ -1381,13 +1434,15 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
 
     dates: list[str] = []
     seen_dates: set[str] = set()
+    date_spans: list[tuple[int, int]] = []
     for m in _DATE_RE.finditer(input_text):
-        d = m.group(0).strip()
-        if d not in seen_dates:
-            seen_dates.add(d)
-            dates.append(d)
-            if len(dates) >= 20:
-                break
+        date_spans.append((m.start(), m.end()))
+        if len(dates) < 20:
+            d = m.group(0).strip()
+            if d not in seen_dates:
+                seen_dates.add(d)
+                dates.append(d)
+    date_idx = _SpanIndex(date_spans)
 
     sheet_names: list[str] = []
     seen_sheets: set[str] = set()
@@ -1399,11 +1454,11 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             if len(sheet_names) >= 10:
                 break
 
-    # 4. Unit measurements (excluding spans overlapping monetary amounts or spreadsheet references)
+    # 4. Unit measurements (excluding spans overlapping monetary amounts, spreadsheet references, or dates)
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
         ms, me = m.start(), m.end()
-        if currency_idx.overlaps(ms, me) or cell_ref_idx.overlaps(ms, me):
+        if currency_idx.overlaps(ms, me) or cell_ref_idx.overlaps(ms, me) or date_idx.overlaps(ms, me):
             continue
         if m.group(1) is not None:
             whole_u = m.group(2).replace(",", "")
