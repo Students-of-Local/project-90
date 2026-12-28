@@ -1955,21 +1955,45 @@ class TestPreprocessAndGrounding(unittest.TestCase):
 
     def test_r39_text_formula_date_trns_and_empty_override(self) -> None:
         """Dependency-free regressions for R39 findings (TOTAL =US$50, Q1!B4, semicolon IF, date+in, bad tRNS, empty override)."""
-        # 1. Prose label assignment whitespace matrix (spec-standards-F6)
-        for sample in ("TOTAL=US$50", "TOTAL =US$50", "TOTAL = US$50"):
-            anc = extract_text_anchors(sample)
-            self.assertEqual([a["cents"] for a in anc["amounts"]], [5000], f"failed for {sample!r}: {anc}")
-            self.assertEqual(anc["cell_refs"], [], f"unexpected cell_refs for {sample!r}: {anc}")
+        # 1. Prose label assignment whitespace matrix across all supported country-dollar prefixes (F6/F9)
+        for prefix in ("US$", "USD$", "CAD$", "AUD$", "NZD$", "HKD$", "SGD$", "MXN$", "TWD$"):
+            for sample, exp_cents in (
+                (f"TOTAL={prefix}50", 5000),
+                (f"TOTAL ={prefix}50", 5000),
+                (f"TOTAL = {prefix}50", 5000),
+                (f"TOTAL =-{prefix}50", -5000),
+            ):
+                anc = extract_text_anchors(sample)
+                self.assertEqual([a["cents"] for a in anc["amounts"]], [exp_cents], f"failed for {sample!r}: {anc}")
+                self.assertEqual(anc["cell_refs"], [], f"unexpected cell_refs for {sample!r}: {anc}")
 
-        # 2. Sheet qualifiers excluded from cell_refs inside formulas (security-blast-F3)
+        # 2. Unquoted, quoted, and escaped-apostrophe sheet qualifiers excluded from cell_refs (F3/F8/F10)
         q_anc = extract_text_anchors("=SUM(Q1!B4,Q2!B4)")
         self.assertEqual(q_anc["cell_refs"], ["B4"])
         self.assertEqual(q_anc["sheet_names"], ["Q1", "Q2"])
 
-        # 3. Semicolon-separated formulas keep formula context inside parens (security-blast-F4)
-        for formula in ("=IF(A1>0;AAA$12;AAA$13)", "=IF(A1>0,AAA$12,AAA$13)"):
+        qs_anc = extract_text_anchors("=SUM('Q1 Sales'!B4,'Q2 Sales'!B4,'Bob''s Q3'!C5)")
+        self.assertEqual(qs_anc["cell_refs"], ["B4", "C5"])
+        self.assertEqual(qs_anc["sheet_names"], ["Q1 Sales", "Q2 Sales", "Bob's Q3"])
+
+        q2_anc = extract_text_anchors("=SUM('Q1'!B4,'Q2'!B4)")
+        self.assertEqual(q2_anc["cell_refs"], ["B4"])
+        self.assertEqual(q2_anc["sheet_names"], ["Q1", "Q2"])
+
+        # 2b. Sentence-ending exclamation after an absolute cell reference preserves the cell ref (security-blast-F7)
+        excl_anc = extract_text_anchors("Copy $B$12!")
+        self.assertEqual(excl_anc["cell_refs"], ["$B$12"])
+        self.assertEqual(excl_anc["amounts"], [])
+
+        # 3. Semicolon-separated and structured-table bracket formulas preserve formula context (F4, architect-F5)
+        for formula, exp_refs in (
+            ("=IF(A1>0;AAA$12;AAA$13)", ["A1", "AAA$12", "AAA$13"]),
+            ("=IF(A1>0,AAA$12,AAA$13)", ["A1", "AAA$12", "AAA$13"]),
+            ("=SUM(Table1[Sales],AAA$12)", ["AAA$12"]),
+            ("=SUM(Table1[[#All],[Sales]],AAA$12)", ["AAA$12"]),
+        ):
             f_anc = extract_text_anchors(formula)
-            self.assertEqual(f_anc["cell_refs"], ["A1", "AAA$12", "AAA$13"], f"failed for {formula!r}: {f_anc}")
+            self.assertEqual(f_anc["cell_refs"], exp_refs, f"failed for {formula!r}: {f_anc}")
             self.assertEqual(f_anc["amounts"], [], f"fabricated currency for {formula!r}: {f_anc}")
 
         # 4. Date spans excluded from unit_nums so `03/14/2026 in Boston` does not emit 2026 inches (spec-standards-F7)
@@ -2078,6 +2102,53 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 {"id": "t1", "input": "Total $42.50 on 2026-12-27", "images": ["evals/assets/does_not_exist.png"]},
             )
             self.assertEqual(pre_txt.facts["text_extract"]["dates"], ["2026-12-27"])
+
+            # 8. Shared message builder enforces 16-image cap on both case["images"] and override_images even for text_extract-only/bare (F11/F10)
+            sixteen = ["evals/assets/light.png"] * 16
+            seventeen = ["evals/assets/light.png"] * 17
+            rec_16 = run_trial(
+                spec_txt,
+                {"id": "img16", "input": "x", "images": sixteen},
+                _EmptyCapBackend(),
+                "stub-model",
+                mode="distilled",
+                seed=1,
+                temperature=0.0,
+                max_tokens=32,
+                max_attempts=1,
+                think=False,
+                skip_grade=True,
+            )
+            self.assertEqual(rec_16.attempts, 1)
+            with self.assertRaises(RuntimeError):
+                run_trial(
+                    spec_txt,
+                    {"id": "img17", "input": "x", "images": seventeen},
+                    _EmptyCapBackend(),
+                    "stub-model",
+                    mode="distilled",
+                    seed=1,
+                    temperature=0.0,
+                    max_tokens=32,
+                    max_attempts=1,
+                    think=False,
+                    skip_grade=True,
+                )
+            with self.assertRaises(RuntimeError):
+                run_trial(
+                    spec_txt,
+                    {"id": "ovr17", "input": "x"},
+                    _EmptyCapBackend(),
+                    "stub-model",
+                    mode="bare",
+                    seed=1,
+                    temperature=0.0,
+                    max_tokens=32,
+                    max_attempts=1,
+                    think=False,
+                    skip_grade=True,
+                    override_images=tuple([assets_dir / "light.png"] * 17),
+                )
 
 
 if __name__ == "__main__":

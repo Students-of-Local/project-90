@@ -21,7 +21,7 @@ from p90.decision import (
     DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
-from p90.preprocess import PreprocessResult, run_case_preprocess, verify_loaded_preprocess_matches_source
+from p90.preprocess import PreprocessResult, _MAX_CASE_IMAGES, run_case_preprocess, verify_loaded_preprocess_matches_source
 from p90.schema import (
     MAX_TOASTER_PARAMS_B,
     SUPPORTED_AUDIO_SUFFIXES,
@@ -145,11 +145,16 @@ def _build_user_message(
     images = case.get("images")
     audio = case.get("audio")
     if override_images is not None:
+        if len(override_images) > _MAX_CASE_IMAGES:
+            raise RuntimeError(f"Case has {len(override_images)} override images; max allowed is {_MAX_CASE_IMAGES}.")
         img_paths = list(override_images)
     else:
+        raw_imgs = images or ()
+        if len(raw_imgs) > _MAX_CASE_IMAGES:
+            raise RuntimeError(f"Case lists {len(raw_imgs)} images, exceeding max {_MAX_CASE_IMAGES} per case.")
         img_paths = [
             resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
-            for rel in (images or ())
+            for rel in raw_imgs
         ]
     if not img_paths and not audio:
         return {"role": "user", "content": prompt_text}

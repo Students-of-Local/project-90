@@ -219,9 +219,43 @@ def _scan_quoted_formula_string(text: str, start: int, limit: int) -> int | None
     return None
 
 
+def _scan_quoted_sheet(text: str, start: int, limit: int) -> int | None:
+    """Scan an Excel single-quoted sheet name (`'...'` with `''` escapes), returning end index or None."""
+    j = start + 1
+    while j < limit:
+        cj = text[j]
+        if cj in ("\n", "\r"):
+            return None
+        if cj == "'":
+            if j + 1 < limit and text[j + 1] == "'":
+                j += 2
+                continue
+            return j + 1 if j > start + 1 else None
+        j += 1
+    return None
+
+
+def _scan_bracket_ref(text: str, start: int, limit: int) -> int | None:
+    """Scan a balanced Excel structured-reference bracket expression (`[Sales]`, `[[#All],[Sales]]`) on one line."""
+    depth = 0
+    j = start
+    while j < limit:
+        cj = text[j]
+        if cj in ("\n", "\r"):
+            return None
+        if cj == "[":
+            depth += 1
+        elif cj == "]":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return None
+
+
 _PROSE_ASSIGN_CURRENCY_RE = re.compile(
-    r"^[+-]?(?:(?:US|CA|AU|NZ|HK|SG|MX|S|C|A)?\$|[€£¥]|(?:USD|EUR|GBP|CAD|AUD|JPY|CHF|RM))\d+(?:,\d{3})*(?:\.\d+)?$",
-    re.I,
+    rf"^(?:[+\-\u2212]{_HSPACE})?{_CURRENCY_SYM}(?:[+\-\u2212]{_HSPACE})?(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?$",
+    re.I | re.ASCII,
 )
 
 
@@ -255,6 +289,18 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
                     str_spans.append((j, str_end))
                     last_nonspace = '"'
                     j = str_end
+                elif cj == "'":
+                    sq_end = _scan_quoted_sheet(text, j, n)
+                    if sq_end is None:
+                        break
+                    last_nonspace = "'"
+                    j = sq_end
+                elif cj == "[":
+                    br_end = _scan_bracket_ref(text, j, n)
+                    if br_end is None:
+                        break
+                    last_nonspace = "]"
+                    j = br_end
                 elif cj == "(":
                     depth += 1
                     last_nonspace = cj
@@ -286,8 +332,8 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
                 else:
                     break
             if j > start + 1:
-                # Reject prose label assignments like `TOTAL =US$50` where a word + whitespace precedes `=`
-                # and the entire RHS is a bare signed currency literal with no formula operators.
+                # Reject prose label assignments like `TOTAL =US$50` or `TOTAL =-CAD$50` where a word + whitespace
+                # precedes `=` and the entire RHS matches the shared currency grammar with no formula operators.
                 p_prev = start - 1
                 while p_prev >= 0 and text[p_prev] in _HSPACE_CHARS_SET:
                     p_prev -= 1
@@ -298,7 +344,7 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
             i = max(j, i + 1)
             continue
         if ch == "(" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
-            # Bare uppercase spreadsheet function call like SUM(A$1:B$12) or SUM(A$1,AAA$12)
+            # Bare uppercase spreadsheet function call like SUM(A$1:B$12) or SUM(Table1[Sales],AAA$12)
             k = i - 1
             while k >= 0 and (text[k].isalnum() or text[k] in ("_", ".")):
                 k -= 1
@@ -318,6 +364,18 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex]:
                             break
                         local_strs.append((j, str_end))
                         j = str_end
+                        continue
+                    if cj == "'":
+                        sq_end = _scan_quoted_sheet(text, j, limit)
+                        if sq_end is None:
+                            break
+                        j = sq_end
+                        continue
+                    if cj == "[":
+                        br_end = _scan_bracket_ref(text, j, limit)
+                        if br_end is None:
+                            break
+                        j = br_end
                         continue
                     if cj == "(":
                         depth += 1
@@ -350,12 +408,6 @@ def _accept_cell_ref(
         return False
     next_ch = text[me] if me < len(text) else ""
     if next_ch == "(":
-        return False
-    # Exclude sheet qualifiers (e.g. Q1!B4 or Q1 !B4) from cell references even inside formulas
-    k_next = me
-    while k_next < len(text) and text[k_next] in _HSPACE_CHARS_SET:
-        k_next += 1
-    if k_next < len(text) and text[k_next] == "!":
         return False
     m = _CELL_PARTS_RE.fullmatch(token)
     if not m:
@@ -403,8 +455,38 @@ def _accept_cell_ref(
     return True
 
 
-_SHEET_NAME_RE = re.compile(r"\b(Sheet\d+|Tab\d+|[A-Z][A-Za-z0-9_]{1,24}(?=\s*!))\b")
+_SHEET_QUAL_RE = re.compile(
+    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|\b([A-Za-z][A-Za-z0-9_]{{0,24}})){_HSPACE}!(?=\$?[A-Za-z])",
+    re.ASCII,
+)
+_BARE_SHEET_RE = re.compile(r"\b(Sheet\d+|Tab\d+)\b", re.ASCII)
 _NON_CELL_PREFIXES = frozenset({"Q1", "Q2", "Q3", "Q4", "H1", "H2", "P0", "P1", "P2", "P3", "V1", "V2", "V3"})
+
+
+def _extract_sheet_qualifiers(text: str, formula_str_idx: _SpanIndex) -> tuple[list[str], list[tuple[int, int]]]:
+    """Extract quoted (`'Q1 Sales'!B4`, with `''` escapes) and unquoted (`Q1!B4`) sheet qualifiers and their spans."""
+    sheet_names: list[str] = []
+    seen: set[str] = set()
+    qual_spans: list[tuple[int, int]] = []
+    for m in _SHEET_QUAL_RE.finditer(text):
+        if formula_str_idx.overlaps(m.start(), m.end()):
+            continue
+        qual_spans.append((m.start(), m.end()))
+        if m.group(1) is not None:
+            name = m.group(1).replace("''", "'")
+        else:
+            name = m.group(2)
+        if name and name not in seen and len(sheet_names) < 10:
+            seen.add(name)
+            sheet_names.append(name)
+    for m in _BARE_SHEET_RE.finditer(text):
+        if formula_str_idx.overlaps(m.start(), m.end()):
+            continue
+        name = m.group(1)
+        if name not in seen and len(sheet_names) < 10:
+            seen.add(name)
+            sheet_names.append(name)
+    return sheet_names, qual_spans
 
 
 @dataclass(frozen=True)
@@ -1317,9 +1399,12 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 hex_colors.append(c)
     hex_idx = _SpanIndex(hex_spans)
 
-    # 2. Unified spreadsheet formula, range, and cell-reference extraction (runs BEFORE currency extraction)
+    # 2. Unified spreadsheet formula, sheet qualifier, range, and cell-reference extraction (runs BEFORE currency)
     formula_idx, formula_str_idx = _formula_spans(input_text)
-    exclude_cell_idx = _SpanIndex(hex_spans + list(zip(formula_str_idx._starts, formula_str_idx._ends)))
+    sheet_names, sheet_qual_spans = _extract_sheet_qualifiers(input_text, formula_str_idx)
+    exclude_cell_idx = _SpanIndex(
+        hex_spans + sheet_qual_spans + list(zip(formula_str_idx._starts, formula_str_idx._ends))
+    )
 
     ranges: list[str] = []
     seen_ranges: set[str] = set()
@@ -1443,16 +1528,6 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 seen_dates.add(d)
                 dates.append(d)
     date_idx = _SpanIndex(date_spans)
-
-    sheet_names: list[str] = []
-    seen_sheets: set[str] = set()
-    for m in _SHEET_NAME_RE.finditer(input_text):
-        s = m.group(1)
-        if s not in seen_sheets:
-            seen_sheets.add(s)
-            sheet_names.append(s)
-            if len(sheet_names) >= 10:
-                break
 
     # 4. Unit measurements (excluding spans overlapping monetary amounts, spreadsheet references, or dates)
     unit_nums: list[dict[str, Any]] = []
