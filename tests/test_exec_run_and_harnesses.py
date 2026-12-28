@@ -401,7 +401,19 @@ class TestExecRunAndHarnesses(unittest.TestCase):
             user_dir = root / "user_home"
             user_dir.mkdir()
             photo = user_dir / "photo.png"
-            photo.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 160)
+            # Minimal valid 1x1 RGB PNG (signature + IHDR + IDAT + IEND)
+            import struct as _struct
+            import zlib as _zlib
+
+            def _png_chunk(tag: bytes, data: bytes) -> bytes:
+                return _struct.pack(">I", len(data)) + tag + data + _struct.pack(">I", _zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+            photo.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _png_chunk(b"IHDR", _struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                + _png_chunk(b"IDAT", _zlib.compress(b"\x00\x80\x80\x80"))
+                + _png_chunk(b"IEND", b"")
+            )
             secret = user_dir / ".env"
             secret.write_text("SECRET=1", encoding="utf-8")
 
