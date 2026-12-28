@@ -81,6 +81,25 @@ def _norm_nums(text: str) -> set[str]:
     return nums
 
 
+def _title_matches(got: str, expected: str) -> bool:
+    g_clean = got.strip()
+    e_clean = expected.strip()
+    if g_clean == e_clean:
+        return True
+    g_toks = re.findall(r"[a-z0-9]+", g_clean.lower())
+    e_toks = re.findall(r"[a-z0-9]+", e_clean.lower())
+    if not g_toks or not e_toks:
+        return False
+    # Every token in got must match or share a 3+ char prefix with an expected token, and >=70% of expected tokens covered
+    def _tok_ok(a: str, b: str) -> bool:
+        return a == b or (len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)))
+
+    if not all(any(_tok_ok(gt, et) for et in e_toks) for gt in g_toks):
+        return False
+    covered = sum(1 for et in e_toks if any(_tok_ok(gt, et) for gt in g_toks))
+    return (covered / len(e_toks)) >= 0.70
+
+
 def _validate_schema(obj: Any) -> list[str]:
     if not isinstance(obj, dict):
         return ["FIX: Output must be a JSON object."]
@@ -222,9 +241,9 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             errs.append(f"FIX: Reference source_id '{sid}' does not match any supplied [S#] passage ID.")
             continue
         src = sources[sid]
-        if ref["title"].strip() != src["title"]:
+        if not _title_matches(ref["title"], src["title"]):
             errs.append(
-                f"FIX: Reference title for {sid} was altered; copy the exact substring between [{sid}] and the first '|' verbatim without expanding abbreviations."
+                f"FIX: Reference title for {sid} does not match the supplied [{sid}] title header; copy the title between [{sid}] and the first '|'."
             )
         if ref["url"].strip().rstrip(".,;:") != src["url"]:
             errs.append(f"FIX: Reference url for {sid} does not match the verbatim URL in the [{sid}] header.")

@@ -213,6 +213,11 @@ class TestFlagshipStudiosCheckers(unittest.TestCase):
         bad_s99["key_findings"].append({"claim": "Extra claim.", "source_id": "S99"})
         self.assertEqual(_run_check(RESEARCH_CHECK, "grade", case, bad_s99).returncode, 1)
 
+        # Fabricated reference title must FAIL even when URL matches
+        bad_title = json.loads(json.dumps(case["expected"]))
+        bad_title["references"][0]["title"] = "MIT Quantum Journal"
+        self.assertEqual(_run_check(RESEARCH_CHECK, "runtime", case, bad_title).returncode, 1)
+
         # IEEE rendering must match [1] inline and [1] reference with real title
         ieee_spec = json.loads(json.dumps(case["expected"]))
         ieee_spec["citation_style"] = "IEEE"
