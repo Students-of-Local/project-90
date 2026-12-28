@@ -8,6 +8,7 @@ real Manifold-verified STLs + 8-view `views.png` + full FDM printability checks.
 """
 from __future__ import annotations
 
+import math
 import re
 import shutil
 import subprocess
@@ -59,7 +60,7 @@ def _resolve_params(spec_doc: dict[str, Any], stone_bin: str) -> tuple[str, dict
         return recipe, dict(inner["fields"]), part_name
 
     # Map canonical smoothstone-cad-studio mm dimensions onto the recipe's live parameter names.
-    valid_names = _recipe_param_names(stone_bin, recipe) if recipe else set()
+    valid_names = _recipe_param_names(stone_bin, recipe) if (recipe and _SAFE_IDENT_RE.fullmatch(recipe)) else set()
     aliases = (
         ("width_mm", ("w", "width", "outer_w", "body_w")),
         ("depth_mm", ("d", "depth", "outer_d", "body_d")),
@@ -102,6 +103,10 @@ def build_with_smoothstone(
             raise ValueError(f"Unsafe CAD parameter name: {k!r}")
         if not isinstance(v, (bool, int, float, str)):
             raise ValueError(f"Unsupported CAD parameter value type for {k!r}: {type(v).__name__}")
+        if isinstance(v, float) and not math.isfinite(v):
+            raise ValueError(f"Non-finite CAD parameter value for {k!r}: {v!r}")
+        if isinstance(v, str) and ("\x00" in v or "\n" in v or "\r" in v):
+            raise ValueError(f"Unsafe control character in CAD parameter value for {k!r}")
 
     job_dir = Path(job_dir).resolve()
     job_dir.mkdir(parents=True, exist_ok=True)

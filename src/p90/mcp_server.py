@@ -114,7 +114,10 @@ TOOLS: list[dict[str, Any]] = [
                 "grill": {"type": "boolean", "default": True, "description": "Check for missing facts before rendering"},
                 "model": {"type": "string", "default": "LFM3-1.7B-Q4_K_M"},
                 "backend": {"type": "string", "enum": ["openai", "ollama"], "default": "openai"},
-                "base_url": {"type": "string", "default": "http://127.0.0.1:8090"},
+                "base_url": {
+                    "type": "string",
+                    "description": "Local server URL (defaults to http://127.0.0.1:8090 for openai, http://127.0.0.1:11434 for ollama)",
+                },
                 "images": {"type": "array", "items": {"type": "string"}, "description": "Optional local image paths"},
                 "max_attempts": {"type": "integer", "minimum": 1, "maximum": 8},
             },
@@ -202,7 +205,7 @@ def call_tool(
             return _tool_result({"ok": True, "query": query, "results": hits}, secrets=secrets)
         if name == "p90_run":
             from pathlib import Path
-            from p90.exec_run import execute_skill_run
+            from p90.exec_run import DEFAULT_MODEL, default_base_url, execute_skill_run
 
             allowed_keys = {"skill", "prompt", "out_dir", "grill", "model", "backend", "base_url", "images", "max_attempts"}
             extra_keys = set(args.keys()) - allowed_keys
@@ -216,7 +219,7 @@ def call_tool(
             raw_backend = str(args.get("backend") or "openai").strip().lower()
             if raw_backend not in {"openai", "ollama"}:
                 return _tool_result(f"Unsupported backend: {raw_backend!r}", is_error=True, secrets=secrets)
-            default_url = "http://127.0.0.1:8090" if raw_backend == "openai" else "http://127.0.0.1:11434"
+            default_url = default_base_url(raw_backend)
             raw_images = args.get("images")
             if raw_images is not None and (not isinstance(raw_images, list) or not all(isinstance(p, str) for p in raw_images)):
                 return _tool_result("p90_run 'images' must be a list of file path strings.", is_error=True, secrets=secrets)
@@ -234,7 +237,7 @@ def call_tool(
                 skill_id,
                 prompt,
                 out_dir=Path(out_dir),
-                model=str(args.get("model") or "LFM3-1.7B-Q4_K_M"),
+                model=str(args.get("model") or DEFAULT_MODEL),
                 backend_name=raw_backend,
                 base_url=str(args.get("base_url") or default_url),
                 images=images,

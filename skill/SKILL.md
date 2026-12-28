@@ -41,7 +41,7 @@ Always handle every exit code explicitly for the user (never hide errors or hand
 - **Exit `0` (`ok`):** Verified by the deterministic checker. Deliver the exact paths in `written_files`.
 - **Exit `3` (`needs_clarification`):** Stop and ask the user the exact numbered `questions` before rendering (zero invented filler). Re-run once they answer.
 - **Exit `4` (`refused`):** Tell the user the exact `refusal_reason` and what source input is needed.
-- **Exit `1` (`verification_failed`):** No broken deliverables were written. Tell the user the exact `fix_reasons` from the checker and either gather the missing details (`--grill`) or handle the exception directly in your host harness (OMP, OpenCode, Pi).
+- **Exit `1` (`verification_failed`, `skill_not_found`, `invalid_input`):** No broken deliverables were written. Tell the user the exact `fix_reasons` and `user_message`, fix invalid paths or gather missing details (`--grill`), or handle the exception directly in your host harness (OMP, OpenCode, Pi).
 - **Exit `5` (`backend_unavailable`):** Local `<= 3B` server is unreachable. Show `user_message` and `next_steps` so the user can start `llama-server` or approve host-harness fallback.
 - **Exit `2` (`security_blocked`):** Stage 1 security scan rejected the skill. Stop and report `security_findings`.
 

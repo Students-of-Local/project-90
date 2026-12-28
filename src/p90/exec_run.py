@@ -7,6 +7,9 @@ never writes half-baked or unverified deliverables into the output directory.
 from __future__ import annotations
 
 import json
+import math
+import os
+import tempfile
 import urllib.error
 import zipfile
 from pathlib import Path
@@ -24,9 +27,29 @@ EXIT_NEEDS_CLARIFICATION = 3
 EXIT_REFUSED = 4
 EXIT_BACKEND_UNAVAILABLE = 5
 
+DEFAULT_MODEL = "LFM3-1.7B-Q4_K_M"
+DEFAULT_OPENAI_URL = "http://127.0.0.1:8090"
+DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
+_MAX_MEDIA_BYTES = 25 * 1024 * 1024
+_RENDERER_ARTIFACT_KEYS = frozenset(
+    {"pptx_ooxml_parts", "ooxml_parts", "docx_ooxml_parts", "svg", "markdown", "gedcom", "css", "html", "edge_config"}
+)
+
+
+def default_base_url(backend_name: str) -> str:
+    return DEFAULT_OLLAMA_URL if backend_name == "ollama" else DEFAULT_OPENAI_URL
+
+
+def _norm_str_list(val: Any) -> list[str]:
+    if isinstance(val, list):
+        return [str(x).strip() for x in val if isinstance(x, (str, int, float)) and str(x).strip()]
+    if isinstance(val, str) and val.strip():
+        return [val.strip()]
+    return []
+
 
 def _safe_zip_member(name: str) -> str:
-    if "\x00" in name or ":" in name:
+    if not isinstance(name, str) or "\x00" in name or ":" in name:
         raise ValueError(f"Unsafe archive member path: {name!r}")
     norm = name.replace("\\", "/").lstrip("/")
     parts = [p for p in norm.split("/") if p]
@@ -36,25 +59,63 @@ def _safe_zip_member(name: str) -> str:
 
 
 def _write_zip_parts(
-    parts: dict[str, str],
+    parts: dict[str, Any],
     out_path: Path,
-    media_paths: dict[str, str] | None = None,
+    media_paths: Any = None,
     *,
     allowed_media_roots: tuple[Path, ...] = (),
+    allowed_media_files: frozenset[Path] = frozenset(),
 ) -> None:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if not isinstance(parts, dict):
+        raise ValueError("Archive parts payload must be a JSON object.")
+    if media_paths is not None and not isinstance(media_paths, dict):
+        raise ValueError("Archive media_paths payload must be a JSON object.")
+
+    # Pre-validate every archive member and media path BEFORE creating any output file.
+    validated_parts: list[tuple[str, str | bytes]] = []
+    for k, v in parts.items():
+        if not isinstance(k, str) or not isinstance(v, (str, bytes)):
+            raise ValueError(f"Archive entry {k!r} must map string path to string or bytes content.")
+        validated_parts.append((_safe_zip_member(k), v))
+
     resolved_roots = tuple(r.resolve() for r in allowed_media_roots)
-    with zipfile.ZipFile(out_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for k, v in parts.items():
-            zf.writestr(_safe_zip_member(str(k)), v)
-        for k, src in (media_paths or {}).items():
-            src_p = Path(str(src))
-            if src_p.is_symlink():
-                raise ValueError(f"Refused symlink media path: {src!r}")
-            resolved = src_p.resolve()
-            if not resolved_roots or not any(resolved.is_relative_to(r) for r in resolved_roots):
-                raise ValueError(f"Refused media path outside allowed roots: {src!r}")
-            zf.writestr(_safe_zip_member(str(k)), resolved.read_bytes())
+    resolved_files = frozenset(f.resolve() for f in allowed_media_files)
+    validated_media: list[tuple[str, bytes]] = []
+    for k, src in (media_paths or {}).items():
+        if not isinstance(k, str) or not isinstance(src, str):
+            raise ValueError(f"Archive media entry {k!r} must map string path to string file path.")
+        member = _safe_zip_member(k)
+        src_p = Path(src)
+        if src_p.is_symlink():
+            raise ValueError(f"Refused symlink media path: {src!r}")
+        resolved = src_p.resolve()
+        in_exact_allow = resolved in resolved_files
+        in_root_allow = any(resolved.is_relative_to(r) for r in resolved_roots)
+        if not (in_exact_allow or in_root_allow):
+            raise ValueError(f"Refused media path outside allowed roots: {src!r}")
+        if not resolved.is_file():
+            raise ValueError(f"Missing media file: {src!r}")
+        if not in_exact_allow and resolved.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
+            raise ValueError(f"Refused non-image media file under output root: {src!r}")
+        size_b = resolved.stat().st_size
+        if size_b > _MAX_MEDIA_BYTES:
+            raise ValueError(f"Media file exceeds {_MAX_MEDIA_BYTES} byte limit: {src!r}")
+        validated_media.append((member, resolved.read_bytes()))
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out_path.name}.", suffix=".tmp", dir=str(out_path.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for member, payload in validated_parts:
+                zf.writestr(member, payload)
+            for member, data in validated_media:
+                zf.writestr(member, data)
+        os.replace(tmp_path, out_path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _extract_fix_lines(runtime_log: str) -> list[str]:
@@ -63,63 +124,84 @@ def _extract_fix_lines(runtime_log: str) -> list[str]:
     return fixes if fixes else lines[:8]
 
 
+def _allowed_artifact_keys(spec: Any) -> frozenset[str]:
+    declared = spec.manifest.get("materialized_outputs")
+    if isinstance(declared, list) and all(isinstance(k, str) for k in declared):
+        return frozenset(declared) & _RENDERER_ARTIFACT_KEYS
+    if spec.renderer_path is not None:
+        return _RENDERER_ARTIFACT_KEYS
+    schema = spec.manifest.get("output_schema")
+    if isinstance(schema, dict) and isinstance(schema.get("properties"), dict):
+        return frozenset(schema["properties"].keys()) & _RENDERER_ARTIFACT_KEYS
+    return frozenset()
+
+
 def _materialize_outputs(
     parsed: dict[str, Any],
     out_dir: Path,
     *,
+    allowed_keys: frozenset[str] = _RENDERER_ARTIFACT_KEYS,
     allowed_media_roots: tuple[Path, ...] = (),
+    allowed_media_files: frozenset[Path] = frozenset(),
 ) -> list[Path]:
     written: list[Path] = []
-    if isinstance(parsed.get("pptx_ooxml_parts"), dict):
-        dst = out_dir / "deck.pptx"
-        _write_zip_parts(
-            parsed["pptx_ooxml_parts"],
-            dst,
-            parsed.get("pptx_media_paths"),
-            allowed_media_roots=allowed_media_roots,
-        )
-        written.append(dst)
-    if isinstance(parsed.get("ooxml_parts"), dict):
-        dst = out_dir / "workbook.xlsx"
-        _write_zip_parts(parsed["ooxml_parts"], dst)
-        written.append(dst)
-    if isinstance(parsed.get("docx_ooxml_parts"), dict):
-        dst = out_dir / "document.docx"
-        _write_zip_parts(parsed["docx_ooxml_parts"], dst)
-        written.append(dst)
-    if isinstance(parsed.get("svg"), str) and "<svg" in parsed["svg"]:
-        dst = out_dir / "graphic.svg"
-        dst.write_text(parsed["svg"], encoding="utf-8")
-        written.append(dst)
-    if isinstance(parsed.get("markdown"), str) and parsed["markdown"].strip():
-        dst = out_dir / "document.md"
-        dst.write_text(parsed["markdown"], encoding="utf-8")
-        written.append(dst)
-    if isinstance(parsed.get("gedcom"), str) and parsed["gedcom"].strip():
-        dst = out_dir / "lineage.ged"
-        dst.write_text(parsed["gedcom"], encoding="utf-8")
-        written.append(dst)
-    if isinstance(parsed.get("css"), str) and parsed["css"].strip():
-        assets = out_dir / "assets"
-        assets.mkdir(parents=True, exist_ok=True)
-        css_dst = assets / "style.css"
-        css_dst.write_text(parsed["css"], encoding="utf-8")
-        written.append(css_dst)
-    if isinstance(parsed.get("html"), str) and parsed["html"].strip():
-        html_name = "index.html" if isinstance(parsed.get("edge_config"), str) else "document.html"
-        dst = out_dir / html_name
-        dst.write_text(parsed["html"], encoding="utf-8")
-        written.append(dst)
-    if isinstance(parsed.get("edge_config"), str) and parsed["edge_config"].strip():
-        edge_srv = (parsed.get("spec") or {}).get("edge_server")
-        cfg_name = "nginx.conf" if edge_srv == "nginx" else "Caddyfile"
-        dst = out_dir / cfg_name
-        dst.write_text(parsed["edge_config"], encoding="utf-8")
-        written.append(dst)
-    if isinstance(parsed.get("stone_commands"), list) and parsed["stone_commands"]:
-        dst = out_dir / "smoothstone_commands.sh"
-        dst.write_text("\n".join(str(c) for c in parsed["stone_commands"]) + "\n", encoding="utf-8")
-        written.append(dst)
+    try:
+        if "pptx_ooxml_parts" in allowed_keys and isinstance(parsed.get("pptx_ooxml_parts"), dict):
+            dst = out_dir / "deck.pptx"
+            _write_zip_parts(
+                parsed["pptx_ooxml_parts"],
+                dst,
+                parsed.get("pptx_media_paths"),
+                allowed_media_roots=allowed_media_roots,
+                allowed_media_files=allowed_media_files,
+            )
+            written.append(dst)
+        if "ooxml_parts" in allowed_keys and isinstance(parsed.get("ooxml_parts"), dict):
+            dst = out_dir / "workbook.xlsx"
+            _write_zip_parts(parsed["ooxml_parts"], dst)
+            written.append(dst)
+        if "docx_ooxml_parts" in allowed_keys and isinstance(parsed.get("docx_ooxml_parts"), dict):
+            dst = out_dir / "document.docx"
+            _write_zip_parts(parsed["docx_ooxml_parts"], dst)
+            written.append(dst)
+        if "svg" in allowed_keys and isinstance(parsed.get("svg"), str) and "<svg" in parsed["svg"]:
+            dst = out_dir / "graphic.svg"
+            dst.write_text(parsed["svg"], encoding="utf-8")
+            written.append(dst)
+        if "markdown" in allowed_keys and isinstance(parsed.get("markdown"), str) and parsed["markdown"].strip():
+            dst = out_dir / "document.md"
+            dst.write_text(parsed["markdown"], encoding="utf-8")
+            written.append(dst)
+        if "gedcom" in allowed_keys and isinstance(parsed.get("gedcom"), str) and parsed["gedcom"].strip():
+            dst = out_dir / "lineage.ged"
+            dst.write_text(parsed["gedcom"], encoding="utf-8")
+            written.append(dst)
+        if "css" in allowed_keys and isinstance(parsed.get("css"), str) and parsed["css"].strip():
+            assets = out_dir / "assets"
+            assets.mkdir(parents=True, exist_ok=True)
+            css_dst = assets / "style.css"
+            css_dst.write_text(parsed["css"], encoding="utf-8")
+            written.append(css_dst)
+        if "html" in allowed_keys and isinstance(parsed.get("html"), str) and parsed["html"].strip():
+            html_name = (
+                "index.html"
+                if ("edge_config" in allowed_keys and isinstance(parsed.get("edge_config"), str))
+                else "document.html"
+            )
+            dst = out_dir / html_name
+            dst.write_text(parsed["html"], encoding="utf-8")
+            written.append(dst)
+        if "edge_config" in allowed_keys and isinstance(parsed.get("edge_config"), str) and parsed["edge_config"].strip():
+            spec_obj = parsed.get("spec") if isinstance(parsed.get("spec"), dict) else {}
+            edge_srv = spec_obj.get("edge_server")
+            cfg_name = "nginx.conf" if edge_srv == "nginx" else "Caddyfile"
+            dst = out_dir / cfg_name
+            dst.write_text(parsed["edge_config"], encoding="utf-8")
+            written.append(dst)
+    except Exception:
+        for p in reversed(written):
+            p.unlink(missing_ok=True)
+        raise
     return written
 
 
@@ -185,6 +267,42 @@ def execute_skill_run(
             ],
         }
 
+    if max_attempts is not None:
+        if isinstance(max_attempts, bool) or not isinstance(max_attempts, int) or max_attempts < 1:
+            return {
+                "ok": False,
+                "status": "invalid_input",
+                "exit_code": EXIT_VERIFICATION_FAILED,
+                "skill": skill_id,
+                "model": model,
+                "attempts": 0,
+                "latency_ms": 0.0,
+                "user_message": f"Invalid --max-attempts value {max_attempts!r}: must be a positive integer.",
+                "written_files": [],
+                "fix_reasons": [f"FIX: --max-attempts must be >= 1 (got {max_attempts!r})."],
+                "next_steps": ["Pass a positive integer for --max-attempts (for example 3)."],
+            }
+
+    # Validate attached images BEFORE invoking the griller or target backend
+    resolved_user_images: list[Path] = []
+    for raw_img in images or ():
+        p = Path(raw_img)
+        if p.is_symlink() or not p.is_file() or p.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
+            return {
+                "ok": False,
+                "status": "invalid_input",
+                "exit_code": EXIT_VERIFICATION_FAILED,
+                "skill": skill_id,
+                "model": model,
+                "attempts": 0,
+                "latency_ms": 0.0,
+                "user_message": f"Invalid or unsupported image attachment: {raw_img!r} (expected existing PNG/JPG/WEBP file).",
+                "written_files": [],
+                "fix_reasons": [f"FIX: Image path {raw_img!r} must be an existing non-symlink PNG, JPG, or WEBP file."],
+                "next_steps": ["Verify the image file path exists and has a .png, .jpg, .jpeg, or .webp extension."],
+            }
+        resolved_user_images.append(p.resolve())
+
     norm_url = base_url.rstrip("/")
     if backend_name == "openai" and norm_url.endswith("/v1"):
         norm_url = norm_url[:-3]
@@ -210,6 +328,21 @@ def execute_skill_run(
             ],
         }
 
+    def _local_exec_err(exc: Exception) -> dict[str, Any]:
+        return {
+            "ok": False,
+            "status": "verification_failed",
+            "exit_code": EXIT_VERIFICATION_FAILED,
+            "skill": skill_id,
+            "model": model,
+            "attempts": 0,
+            "latency_ms": 0.0,
+            "user_message": f"Failed to run '{skill_id}' locally: {type(exc).__name__}: {exc}",
+            "written_files": [],
+            "fix_reasons": [f"FIX: {type(exc).__name__}: {exc}"],
+            "next_steps": ["Check the skill files and inputs, then retry."],
+        }
+
     if grill and skill_id != "brief-clarifier-griller":
         try:
             griller = load_skill("brief-clarifier-griller", base)
@@ -224,12 +357,14 @@ def execute_skill_run(
                 "latency_ms": 0.0,
                 "user_message": f"--grill requires 'brief-clarifier-griller' to be installed: {exc}",
                 "written_files": [],
+                "fix_reasons": [f"FIX: brief-clarifier-griller not installed ({exc})."],
                 "next_steps": [
                     f"Install `brief-clarifier-griller` or re-run `p90 run {skill_id}` without `--grill`.",
                 ],
             }
         g_sec = scan_path(griller.skill_dir, strict=True)
         if not g_sec.passed:
+            g_codes = sorted({f.code for f in g_sec.findings})
             return {
                 "ok": False,
                 "status": "security_blocked",
@@ -238,13 +373,20 @@ def execute_skill_run(
                 "model": model,
                 "attempts": 0,
                 "latency_ms": 0.0,
-                "user_message": "Refused to run brief-clarifier-griller: Stage 1 security scan failed.",
+                "user_message": f"Refused to run brief-clarifier-griller: Stage 1 security scan failed ({', '.join(g_codes)}).",
                 "written_files": [],
+                "security_findings": [f"[{f.severity} {f.code}] {f.file}: {f.message}" for f in g_sec.findings[:8]],
                 "next_steps": ["Run `p90 scan --strict skills/brief-clarifier-griller` to inspect."],
             }
         try:
             target_label = str(spec.manifest.get("title") or skill_id).strip()
-            grill_prompt = f"Target deliverable: {target_label} ({skill_id}).\nUser request: {prompt}"
+            img_note = (
+                f"\nAttached visual files ({len(resolved_user_images)}): "
+                + ", ".join(p.name for p in resolved_user_images)
+                if resolved_user_images
+                else ""
+            )
+            grill_prompt = f"Target deliverable: {target_label} ({skill_id}).{img_note}\nUser request: {prompt}"
             g_rec = run_trial(
                 griller,
                 {"id": "user-grill", "input": grill_prompt},
@@ -258,17 +400,56 @@ def execute_skill_run(
                 think=think,
                 skip_grade=True,
                 preserve_full_output=True,
+                override_images=tuple(resolved_user_images) if resolved_user_images else None,
             )
-        except (OSError, TimeoutError, urllib.error.URLError, RuntimeError, ValueError) as exc:
+        except (ConnectionError, TimeoutError, urllib.error.URLError) as exc:
             return _backend_err(exc)
+        except RuntimeError as exc:
+            if "HTTP" in str(exc) or "connect" in str(exc).lower() or "timed out" in str(exc).lower() or "backend" in str(exc).lower():
+                return _backend_err(exc)
+            return _local_exec_err(exc)
+        except (OSError, ValueError) as exc:
+            return _local_exec_err(exc)
+
+        if not g_rec.runtime_passed:
+            g_fixes = _extract_fix_lines(g_rec.runtime_log)
+            return {
+                "ok": False,
+                "status": "verification_failed",
+                "exit_code": EXIT_VERIFICATION_FAILED,
+                "skill": "brief-clarifier-griller",
+                "model": model,
+                "attempts": g_rec.attempts,
+                "latency_ms": g_rec.latency_ms,
+                "user_message": "brief-clarifier-griller could not pass deterministic verification.",
+                "written_files": [],
+                "fix_reasons": g_fixes,
+                "next_steps": [
+                    "Inspect `fix_reasons` or re-run without `--grill` once all required facts are supplied.",
+                ],
+            }
 
         try:
             g_obj = json.loads((g_rec.final_output or "").strip())
         except ValueError:
             g_obj = None
         if isinstance(g_obj, dict) and g_obj.get("status") == "needs_clarification":
-            questions = [str(q) for q in (g_obj.get("questions") or []) if str(q).strip()]
-            missing = [str(m) for m in (g_obj.get("missing_fields") or []) if str(m).strip()]
+            questions = _norm_str_list(g_obj.get("questions"))
+            missing = _norm_str_list(g_obj.get("missing_fields"))
+            if not questions:
+                return {
+                    "ok": False,
+                    "status": "verification_failed",
+                    "exit_code": EXIT_VERIFICATION_FAILED,
+                    "skill": "brief-clarifier-griller",
+                    "model": model,
+                    "attempts": g_rec.attempts,
+                    "latency_ms": g_rec.latency_ms,
+                    "user_message": "brief-clarifier-griller requested clarification without providing questions.",
+                    "written_files": [],
+                    "fix_reasons": ["FIX: needs_clarification output must include non-empty questions list."],
+                    "next_steps": ["Ask the user for missing details or re-run with a more specific prompt."],
+                }
             return {
                 "ok": False,
                 "status": "needs_clarification",
@@ -290,25 +471,7 @@ def execute_skill_run(
             }
 
     case: dict[str, Any] = {"id": "user-run", "input": prompt}
-    resolved_user_images: list[Path] = []
-    for raw_img in images or ():
-        p = Path(raw_img)
-        if p.is_symlink() or not p.is_file() or p.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
-            return {
-                "ok": False,
-                "status": "invalid_input",
-                "exit_code": EXIT_VERIFICATION_FAILED,
-                "skill": skill_id,
-                "model": model,
-                "attempts": 0,
-                "latency_ms": 0.0,
-                "user_message": f"Invalid or unsupported image attachment: {raw_img!r} (expected existing PNG/JPG/WEBP file).",
-                "written_files": [],
-                "next_steps": ["Verify the image file path exists and has a .png, .jpg, .jpeg, or .webp extension."],
-            }
-        resolved_user_images.append(p.resolve())
-
-    eff_attempts = max_attempts or int(spec.manifest.get("max_attempts") or 3)
+    eff_attempts = max_attempts if max_attempts is not None else int(spec.manifest.get("max_attempts") or 3)
     try:
         rec = run_trial(
             spec,
@@ -325,8 +488,14 @@ def execute_skill_run(
             preserve_full_output=True,
             override_images=tuple(resolved_user_images) if resolved_user_images else None,
         )
-    except (OSError, TimeoutError, urllib.error.URLError, RuntimeError, ValueError) as exc:
+    except (ConnectionError, TimeoutError, urllib.error.URLError) as exc:
         return _backend_err(exc)
+    except RuntimeError as exc:
+        if "HTTP" in str(exc) or "connect" in str(exc).lower() or "timed out" in str(exc).lower() or "backend" in str(exc).lower():
+            return _backend_err(exc)
+        return _local_exec_err(exc)
+    except (OSError, ValueError) as exc:
+        return _local_exec_err(exc)
 
     raw = (rec.final_output or "").strip()
     try:
@@ -378,8 +547,22 @@ def execute_skill_run(
         }
 
     if isinstance(parsed, dict) and parsed.get("status") == "needs_clarification":
-        questions = [str(q) for q in (parsed.get("questions") or []) if str(q).strip()]
-        missing = [str(m) for m in (parsed.get("missing_fields") or []) if str(m).strip()]
+        questions = _norm_str_list(parsed.get("questions"))
+        missing = _norm_str_list(parsed.get("missing_fields"))
+        if not questions:
+            return {
+                "ok": False,
+                "status": "verification_failed",
+                "exit_code": EXIT_VERIFICATION_FAILED,
+                "skill": skill_id,
+                "model": model,
+                "attempts": rec.attempts,
+                "latency_ms": rec.latency_ms,
+                "user_message": f"'{skill_id}' requested clarification without providing questions.",
+                "written_files": [],
+                "fix_reasons": ["FIX: needs_clarification output must include a non-empty questions list."],
+                "next_steps": ["Ask the user for missing details or re-run with a more specific prompt."],
+            }
         return {
             "ok": False,
             "status": "needs_clarification",
@@ -420,12 +603,38 @@ def execute_skill_run(
         }
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    materialized: list[Path] = []
+    if isinstance(parsed, dict):
+        try:
+            materialized = _materialize_outputs(
+                parsed,
+                out_dir,
+                allowed_keys=_allowed_artifact_keys(spec),
+                allowed_media_roots=(out_dir.resolve(),),
+                allowed_media_files=frozenset(resolved_user_images),
+            )
+        except (ValueError, TypeError, OSError) as exc:
+            return {
+                "ok": False,
+                "status": "verification_failed",
+                "exit_code": EXIT_VERIFICATION_FAILED,
+                "skill": skill_id,
+                "model": model,
+                "attempts": rec.attempts,
+                "latency_ms": rec.latency_ms,
+                "user_message": (
+                    f"'{skill_id}' output failed safe artifact materialization ({exc}). "
+                    "No partial deliverables were left on disk."
+                ),
+                "written_files": [],
+                "fix_reasons": [f"FIX: {exc}"],
+                "next_steps": [
+                    "Inspect `fix_reasons` and ensure output archive paths and media references stay within allowed bounds.",
+                ],
+            }
     result_path = out_dir / "result.json"
     result_path.write_text(raw + "\n", encoding="utf-8")
-    written: list[Path] = [result_path]
-    if isinstance(parsed, dict):
-        media_roots = (out_dir.resolve(), *(Path(p).resolve().parent for p in (images or ())))
-        written.extend(_materialize_outputs(parsed, out_dir, allowed_media_roots=media_roots))
+    written: list[Path] = [result_path, *materialized]
 
     return {
         "ok": True,

@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import base64
 import html
+import http.client
 import ipaddress
 import json
 import math
 import re
 import socket
+import ssl
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -25,8 +27,12 @@ from pathlib import Path
 from typing import Any
 
 USER_AGENT = "Project90/1.0 (https://github.com/Students-of-Local/project-90; local-ai-research)"
-_PUBLIC_DOMAIN_RE = re.compile(r"\b(?:cc0|public\s+domain|pd(?:-[a-z0-9]+)?)\b", re.I)
-_DISALLOWED_LICENSE_RE = re.compile(r"\b(?:cc[\s-]*by|gfdl|copyright(?:ed)?|all\s+rights\s+reserved|fair\s+use|non[- ]?public)\b", re.I)
+_EXACT_PD_TOKENS = frozenset({"cc0", "cc0 1.0", "cc0 1.0 universal", "public domain", "pd", "no known copyright restrictions"})
+_PD_CODE_RE = re.compile(r"^(?:cc0(?:-1\.0)?|pd(?:-[a-z0-9-]+)?)$", re.I)
+_DISALLOWED_LICENSE_RE = re.compile(
+    r"\b(?:cc[\s-]*by|gfdl|copyright(?:ed)?|all\s+rights\s+reserved|fair\s+use|non[- ]?public|non[- ]?pd|not\s+(?:in\s+)?(?:the\s+)?public)\b",
+    re.I,
+)
 _STRIP_HTML_RE = re.compile(r"<[^>]+>")
 _MAX_PHOTO_BYTES = 25 * 1024 * 1024
 _WIKIMEDIA_ALLOWED_HOSTS = frozenset({"upload.wikimedia.org", "commons.wikimedia.org"})
@@ -53,39 +59,133 @@ def _clean_meta(raw: Any) -> str:
 
 
 def _is_public_domain(lic_short: str, lic_code: str) -> bool:
-    combined = f"{lic_short} {lic_code}".lower()
-    if _DISALLOWED_LICENSE_RE.search(combined):
+    short_norm = re.sub(r"\s+", " ", (lic_short or "").strip().lower())
+    code_norm = re.sub(r"\s+", " ", (lic_code or "").strip().lower())
+    combined = f"{short_norm} {code_norm}".strip()
+    if not combined or _DISALLOWED_LICENSE_RE.search(combined):
         return False
-    return bool(_PUBLIC_DOMAIN_RE.search(combined))
+    if short_norm in _EXACT_PD_TOKENS or code_norm in _EXACT_PD_TOKENS:
+        return True
+    if code_norm and _PD_CODE_RE.fullmatch(code_norm):
+        return True
+    if short_norm and _PD_CODE_RE.fullmatch(short_norm):
+        return True
+    return False
 
 
-def _assert_public_http_url(url: str, *, allowed_hosts: frozenset[str] | None = None) -> str:
+def _is_global_public_ip(raw_ip: str) -> bool:
+    ip = ipaddress.ip_address(raw_ip)
+    candidates = [ip]
+    mapped = getattr(ip, "ipv4_mapped", None)
+    if mapped is not None:
+        candidates.append(mapped)
+    # Reject NAT64 well-known prefix 64:ff9b::/96 (can encapsulate RFC1918/loopback IPv4)
+    if isinstance(ip, ipaddress.IPv6Address) and ip in ipaddress.IPv6Network("64:ff9b::/96"):
+        return False
+    for cand in candidates:
+        if not cand.is_global:
+            return False
+        if cand.is_private or cand.is_loopback or cand.is_link_local or cand.is_multicast or cand.is_reserved or cand.is_unspecified:
+            return False
+    return True
+
+
+def _resolve_public_http_url(url: str, *, allowed_hosts: frozenset[str] | None = None) -> tuple[str, str, str, int]:
+    """Validate URL scheme/host/IPs and return (clean_url, host, pinned_ip, port) to prevent DNS rebinding."""
     clean = url.strip()
     parsed = urllib.parse.urlparse(clean)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError(f"Unsupported photo URL: {url!r}")
     host = parsed.hostname.lower().rstrip(".")
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
     if allowed_hosts is not None and host not in allowed_hosts:
         raise ValueError(f"Refused non-Wikimedia image host {host!r} for URL: {url!r}")
     try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
         raise ValueError(f"Could not resolve photo host {host!r}: {exc}") from exc
+    if not infos:
+        raise ValueError(f"No addresses returned for photo host {host!r}")
+    pinned_ip: str | None = None
     for _fam, _st, _pr, _cn, sockaddr in infos:
-        ip = ipaddress.ip_address(sockaddr[0])
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-            raise ValueError(f"Refused non-public photo host {host!r} ({ip})")
-    return clean
+        addr = sockaddr[0]
+        if not _is_global_public_ip(addr):
+            raise ValueError(f"Refused non-public photo host {host!r} ({addr})")
+        if pinned_ip is None:
+            pinned_ip = addr
+    assert pinned_ip is not None
+    return clean, host, pinned_ip, port
+
+
+def _assert_public_http_url(url: str, *, allowed_hosts: frozenset[str] | None = None) -> str:
+    return _resolve_public_http_url(url, allowed_hosts=allowed_hosts)[0]
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, pinned_ips: dict[tuple[str, int], str]) -> None:
+        super().__init__()
+        self._pinned_ips = pinned_ips
+
+    def http_open(self, req):
+        parsed = urllib.parse.urlparse(req.full_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port or 80
+        pinned_ip = self._pinned_ips.get((host, port))
+        if not pinned_ip:
+            raise ValueError(f"Unpinned HTTP connection refused for {host!r}")
+
+        class _Conn(http.client.HTTPConnection):
+            def connect(self_c):
+                self_c.sock = socket.create_connection((pinned_ip, port), self_c.timeout, self_c.source_address)
+
+        return self.do_open(_Conn, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, pinned_ips: dict[tuple[str, int], str]) -> None:
+        super().__init__(context=ssl.create_default_context())
+        self._pinned_ips = pinned_ips
+
+    def https_open(self, req):
+        parsed = urllib.parse.urlparse(req.full_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port or 443
+        pinned_ip = self._pinned_ips.get((host, port))
+        if not pinned_ip:
+            raise ValueError(f"Unpinned HTTPS connection refused for {host!r}")
+        ssl_ctx = self._context
+
+        class _TLSConn(http.client.HTTPSConnection):
+            def connect(self_c):
+                raw_sock = socket.create_connection((pinned_ip, port), self_c.timeout, self_c.source_address)
+                self_c.sock = ssl_ctx.wrap_socket(raw_sock, server_hostname=host)
+
+        return self.do_open(_TLSConn, req)
 
 
 class _SafePhotoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def __init__(self, *, allowed_hosts: frozenset[str] | None = None) -> None:
+    def __init__(self, pinned_ips: dict[tuple[str, int], str], *, allowed_hosts: frozenset[str] | None = None) -> None:
+        self._pinned_ips = pinned_ips
         self._allowed_hosts = allowed_hosts
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         resolved = urllib.parse.urljoin(req.full_url, newurl)
-        _assert_public_http_url(resolved, allowed_hosts=self._allowed_hosts)
+        _clean, rhost, rip, rport = _resolve_public_http_url(resolved, allowed_hosts=self._allowed_hosts)
+        self._pinned_ips[(rhost, rport)] = rip
         return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def _open_pinned_public_url(url: str, *, allowed_hosts: frozenset[str] | None = None, timeout: float = 20.0):
+    clean_url, host, pinned_ip, port = _resolve_public_http_url(url, allowed_hosts=allowed_hosts)
+    pinned_ips: dict[tuple[str, int], str] = {(host, port): pinned_ip}
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _PinnedHTTPHandler(pinned_ips),
+        _PinnedHTTPSHandler(pinned_ips),
+        _SafePhotoRedirectHandler(pinned_ips, allowed_hosts=allowed_hosts),
+    )
+    req = urllib.request.Request(clean_url, headers={"User-Agent": USER_AGENT})
+    return clean_url, opener.open(req, timeout=timeout)
 
 
 def _is_permitted_image_bytes(data: bytes) -> bool:
@@ -107,16 +207,14 @@ def _read_bounded_image(resp: Any, label: str) -> bytes:
 
 def download_user_photo_url(url: str, out_path: Path, *, timeout: float = 20.0) -> Path:
     """Download a user-supplied direct image URL (any license the user provides) to out_path."""
-    clean_url = _assert_public_http_url(url)
-    out_path = Path(out_path)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    opener = urllib.request.build_opener(_SafePhotoRedirectHandler())
-    req = urllib.request.Request(clean_url, headers={"User-Agent": USER_AGENT})
-    with opener.open(req, timeout=timeout) as resp:
+    clean_url, resp = _open_pinned_public_url(url, timeout=timeout)
+    with resp:
         ctype = str(resp.headers.get("Content-Type") or "").lower()
         if ctype and not (ctype.startswith("image/") or ctype.startswith("application/octet-stream")):
             raise ValueError(f"URL did not return an image Content-Type ({ctype!r}): {url!r}")
         data = _read_bounded_image(resp, repr(clean_url))
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(data)
     return out_path
 
@@ -202,24 +300,28 @@ def fetch_wikimedia_photo(
     if chosen is None or not chosen["url"]:
         raise RuntimeError(f"No suitable Public Domain / CC0 Wikimedia Commons photo found for {query!r}.")
 
-    img_url = _assert_public_http_url(chosen["url"], allowed_hosts=_WIKIMEDIA_ALLOWED_HOSTS)
+    img_url, img_resp = _open_pinned_public_url(chosen["url"], allowed_hosts=_WIKIMEDIA_ALLOWED_HOSTS, timeout=timeout)
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    opener = urllib.request.build_opener(_SafePhotoRedirectHandler(allowed_hosts=_WIKIMEDIA_ALLOWED_HOSTS))
-    img_req = urllib.request.Request(img_url, headers={"User-Agent": USER_AGENT})
-    with opener.open(img_req, timeout=timeout) as img_resp:
+    with img_resp:
         out_path.write_bytes(_read_bounded_image(img_resp, img_url))
+    final_w, final_h = chosen["width"], chosen["height"]
     if max_width and chosen["width"] > max_width:
         try:
             from PIL import Image, ImageOps
+        except ImportError:
+            Image = None  # type: ignore[assignment]
+        if Image is not None:
             with Image.open(out_path) as raw:
-                rgb = ImageOps.exif_transpose(raw)
-                w, h = rgb.size
+                img = ImageOps.exif_transpose(raw)
+                w, h = img.size
                 if w > max_width:
                     nh = max(1, int(round(h * (max_width / w))))
-                    rgb.resize((max_width, nh), Image.Resampling.LANCZOS).save(out_path)
-        except Exception:
-            pass
+                    resized = img.resize((max_width, nh), Image.Resampling.LANCZOS)
+                    if out_path.suffix.lower() in (".jpg", ".jpeg") and resized.mode not in ("RGB", "L"):
+                        resized = resized.convert("RGB")
+                    resized.save(out_path)
+                    final_w, final_h = max_width, nh
 
     credits_path = out_path.parent / "credits.txt"
     credit_line = (
@@ -227,7 +329,8 @@ def fetch_wikimedia_photo(
         f"Author: {chosen['author']} | License: {chosen['license_name']} | Source: {chosen['description_url']}\n"
     )
     existing = credits_path.read_text(encoding="utf-8") if credits_path.is_file() else ""
-    if chosen["description_url"] not in existing:
+    dedup_key = chosen["description_url"] or credit_line
+    if not existing or dedup_key not in existing:
         credits_path.write_text(existing + credit_line, encoding="utf-8")
 
     return PhotoAttribution(
@@ -236,8 +339,8 @@ def fetch_wikimedia_photo(
         description_url=chosen["description_url"],
         author=chosen["author"],
         license_name=chosen["license_name"],
-        width=chosen["width"],
-        height=chosen["height"],
+        width=final_w,
+        height=final_h,
         local_path=out_path,
         credits_path=credits_path,
     )
@@ -463,9 +566,9 @@ def _photo_data_uri(photo_path: Path, max_side: int = 1400) -> str:
 
 def _standalone_photo_poster_svg(spec_doc: dict[str, Any], photo_path: Path | None) -> str:
     """Self-contained SVG poster renderer for `photo_bleed`, `photo_matted`, and `ascii_tonal` layouts."""
-    fields = spec_doc.get("fields") or {}
+    fields = spec_doc.get("fields") if isinstance(spec_doc.get("fields"), dict) else spec_doc
     art_style = str(fields.get("art_style") or spec_doc.get("workflow") or "photo_matted").strip()
-    title = _esc(str(fields.get("title") or "UNTITLED").strip())
+    title = _esc(str(fields.get("title") or spec_doc.get("title") or "UNTITLED").strip())
     subtitle = _esc(str(fields.get("subtitle") or "").strip())
     kicker = _esc(str(fields.get("kicker") or "").strip().upper())
     meta_right = _esc(str(fields.get("meta_right") or "").strip())

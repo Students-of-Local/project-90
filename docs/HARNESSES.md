@@ -117,7 +117,7 @@ never write broken `.pptx`/`.xlsx`/`.docx`/`.svg`/`.html` files on failure:
 | Exit | `status` | What OMP / OpenCode / Pi must tell the user |
 | --- | --- | --- |
 | `0` | `ok` | Share the verified file paths in `written_files`. |
-| `1` | `verification_failed` | Report `fix_reasons` honestly; ask for missing inputs or handle directly in the host harness. |
+| `1` | `verification_failed`, `skill_not_found`, `invalid_input` | Report `fix_reasons` and `user_message` honestly; fix invalid paths/arguments, ask for missing inputs, or handle directly in the host harness. |
 | `2` | `security_blocked` | Refuse execution and report Stage 1 `security_findings`. |
 | `3` | `needs_clarification` | Ask the user the exact `questions` from `brief-clarifier-griller` so zero filler is invented. |
 | `4` | `refused` | Report `refusal_reason` and what cleaner source input is required. |

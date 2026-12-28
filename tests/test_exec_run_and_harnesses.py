@@ -93,6 +93,7 @@ def _write_mini_skill_repo(root: Path) -> None:
                 "bare_prompt": "Write doc.",
                 "checker": "scripts/check.py",
                 "runtime_reads_input": False,
+                "materialized_outputs": ["markdown", "html"],
             }
         ),
         encoding="utf-8",
@@ -356,6 +357,205 @@ class TestExecRunAndHarnesses(unittest.TestCase):
             )
             self.assertEqual(out["status"], "skill_not_found")
             self.assertEqual(out["exit_code"], EXIT_VERIFICATION_FAILED)
+
+    def test_r1_security_and_architecture_regressions(self) -> None:
+        from p90.cad import _resolve_params, build_with_smoothstone
+        from p90.exec_run import _write_zip_parts
+        from p90.media import (
+            _SafePhotoRedirectHandler,
+            _assert_public_http_url,
+            _is_public_domain,
+            _read_bounded_image,
+            render_poster_with_photo,
+        )
+
+        # 1. spec-standards-F1 / security-blast-F1: sibling file next to --image is REFUSED (no .parent widening)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_mini_skill_repo(root)
+            sdir = root / "skills" / "deck-skill"
+            (sdir / "scripts").mkdir(parents=True)
+            (sdir / "evals").mkdir(parents=True)
+            (sdir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "id": "deck-skill",
+                        "title": "Deck",
+                        "domain": "docs",
+                        "version": "1.0.0",
+                        "max_params_b": 3.0,
+                        "max_attempts": 1,
+                        "bare_prompt": "Deck.",
+                        "checker": "scripts/check.py",
+                        "runtime_reads_input": False,
+                        "materialized_outputs": ["pptx_ooxml_parts"],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (sdir / "SKILL.md").write_text("# Deck\n", encoding="utf-8")
+            (sdir / "scripts" / "check.py").write_text("import sys; print('PASS')\n", encoding="utf-8")
+            (sdir / "evals" / "dev.jsonl").write_text('{"id":"d1","input":"x","expected":"x"}\n', encoding="utf-8")
+            (sdir / "evals" / "heldout.jsonl").write_text('{"id":"h1","input":"y","expected":"y"}\n', encoding="utf-8")
+
+            user_dir = root / "user_home"
+            user_dir.mkdir()
+            photo = user_dir / "photo.png"
+            photo.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 160)
+            secret = user_dir / ".env"
+            secret.write_text("SECRET=1", encoding="utf-8")
+
+            out_dir = root / "out_leak"
+            leak_reply = json.dumps(
+                {
+                    "pptx_ooxml_parts": {"[Content_Types].xml": "<Types/>"},
+                    "pptx_media_paths": {"ppt/media/leak.bin": str(secret)},
+                }
+            )
+            res = execute_skill_run(
+                "deck-skill",
+                "Build deck",
+                out_dir=out_dir,
+                images=[str(photo)],
+                root=root,
+                backend=_FakeBackend([leak_reply]),
+            )
+            # 2. spec-standards-F2 / security-blast-F2: returns structured failure, leaves NO deck.pptx or result.json
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], "verification_failed")
+            self.assertEqual(res["exit_code"], EXIT_VERIFICATION_FAILED)
+            self.assertEqual(res["written_files"], [])
+            self.assertFalse((out_dir / "deck.pptx").exists())
+            self.assertFalse((out_dir / "result.json").exists())
+
+            # Atomic zip: failed _write_zip_parts leaves zero partial archive on disk
+            atomic_dst = out_dir / "atomic.pptx"
+            with self.assertRaises(ValueError):
+                _write_zip_parts(
+                    {"[Content_Types].xml": "<Types/>"},
+                    atomic_dst,
+                    {"ppt/media/x.png": str(secret)},
+                    allowed_media_roots=(out_dir,),
+                    allowed_media_files=frozenset({photo.resolve()}),
+                )
+            self.assertFalse(atomic_dst.exists())
+
+            # Exact validated --image file IS allowed when requested
+            ok_reply = json.dumps(
+                {
+                    "pptx_ooxml_parts": {"[Content_Types].xml": "<Types/>"},
+                    "pptx_media_paths": {"ppt/media/ok.png": str(photo)},
+                }
+            )
+            res_ok = execute_skill_run(
+                "deck-skill",
+                "Build deck",
+                out_dir=root / "out_ok",
+                images=[str(photo)],
+                root=root,
+                backend=_FakeBackend([ok_reply]),
+            )
+            self.assertTrue(res_ok["ok"])
+            self.assertTrue((root / "out_ok" / "deck.pptx").is_file())
+
+            # 3. architect-F1: untrusted stone_commands and undeclared artifact keys are NEVER written
+            inj_reply = json.dumps(
+                {
+                    "markdown": "# Safe Doc",
+                    "stone_commands": ["stone new box; touch /tmp/pwned"],
+                    "edge_config": "evil.com { reverse_proxy 127.0.0.1 }",
+                }
+            )
+            out_inj = root / "out_inj"
+            res_inj = execute_skill_run(
+                "demo-doc-studio",
+                "Write doc",
+                out_dir=out_inj,
+                root=root,
+                backend=_FakeBackend([inj_reply]),
+            )
+            self.assertTrue(res_inj["ok"])
+            self.assertTrue((out_inj / "document.md").is_file())
+            self.assertFalse((out_inj / "smoothstone_commands.sh").exists())
+            self.assertFalse((out_inj / "Caddyfile").exists())
+
+            # 4. architect-F2 & F4: invalid image fails BEFORE griller; non-list/string questions normalized cleanly
+            res_bad_img = execute_skill_run(
+                "demo-doc-studio",
+                "Inspect",
+                out_dir=root / "out_badimg",
+                images=[str(root / "missing.png")],
+                grill=True,
+                root=root,
+                backend=_FakeBackend(AssertionError("backend must not be called on invalid image")),
+            )
+            self.assertEqual(res_bad_img["status"], "invalid_input")
+            self.assertEqual(res_bad_img["exit_code"], EXIT_VERIFICATION_FAILED)
+
+            res_str_q = execute_skill_run(
+                "demo-doc-studio",
+                "Write",
+                out_dir=root / "out_strq",
+                root=root,
+                backend=_FakeBackend([json.dumps({"status": "needs_clarification", "markdown": "x", "questions": "What date?"})]),
+            )
+            self.assertEqual(res_str_q["status"], "needs_clarification")
+            self.assertEqual(res_str_q["questions"], ["What date?"])
+
+            # Negative/zero max_attempts fails explicitly with invalid_input
+            res_neg = execute_skill_run("demo-doc-studio", "x", out_dir=root / "out_neg", max_attempts=-1, root=root, backend=_FakeBackend([]))
+            self.assertEqual(res_neg["status"], "invalid_input")
+
+            # 5. spec-standards-F3 / security-blast-F4 & F5: RFC 6598 100.64.0.1, NAT64, IPv4-mapped, negated PD strings
+            for bad_ssrf in (
+                "http://100.64.0.1/secret.png",
+                "http://100.100.100.200/latest/meta-data",
+                "http://[64:ff9b::127.0.0.1]/img.png",
+                "http://[::ffff:127.0.0.1]/img.png",
+            ):
+                with self.assertRaises(ValueError):
+                    _assert_public_http_url(bad_ssrf)
+            self.assertFalse(_is_public_domain("Not in the public domain", ""))
+            self.assertFalse(_is_public_domain("Non-PD", ""))
+            self.assertTrue(_is_public_domain("Public domain", "pd-us-gov"))
+
+            # Redirect handler rejects redirect to private/CGNAT IP
+            import urllib.request
+            rh = _SafePhotoRedirectHandler({})
+            with self.assertRaises(ValueError):
+                rh.redirect_request(urllib.request.Request("https://example.com/a.png"), None, 302, "Found", {}, "http://100.64.0.1/x.png")
+
+            # _read_bounded_image rejects non-image payloads
+            import io
+            with self.assertRaises(RuntimeError):
+                _read_bounded_image(io.BytesIO(b"<html>not an image</html>" * 20), "test")
+
+            # Flat title poster spec uses top-level title consistently
+            svg_flat = render_poster_with_photo({"title": "OAK ARCHIVE", "workflow": "photo_matted"})
+            self.assertIn("OAK ARCHIVE", svg_flat)
+
+            # 6. cad.py: ../../etc/passwd never invokes subprocess before raising ValueError; valid alias mapping works
+            with mock.patch("shutil.which", return_value="/usr/bin/stone"), mock.patch("subprocess.run", side_effect=AssertionError("must not run stone show on unsafe recipe")):
+                with self.assertRaises(ValueError):
+                    build_with_smoothstone({"recipe": "../../etc/passwd", "width_mm": 60}, root / "cad_bad")
+
+            import subprocess as _sp
+            with mock.patch("subprocess.run", return_value=_sp.CompletedProcess(["stone"], 0, "outer_w = 50\nwall_t = 2.0\n", "")):
+                rec_name, mapped, _ = _resolve_params({"recipe": "box", "width_mm": 80, "wall_mm": 2.4}, "/usr/bin/stone")
+            self.assertEqual(rec_name, "box")
+            self.assertEqual(mapped, {"outer_w": 80, "wall_t": 2.4})
+
+            # 7. MCP p90_run schema omits hardcoded 8090 default on base_url so ollama routes to 11434
+            p90_run_tool = next(t for t in TOOLS if t["name"] == "p90_run")
+            self.assertNotIn("default", p90_run_tool["inputSchema"]["properties"]["base_url"])
+            seen_kwargs: dict[str, object] = {}
+            def _fake_exec(*a, **kw):
+                seen_kwargs.update(kw)
+                return {"ok": True, "status": "ok", "exit_code": 0, "written_files": []}
+            with mock.patch("p90.exec_run.execute_skill_run", side_effect=_fake_exec):
+                ok_mcp = call_tool("p90_run", {"skill": "demo-doc-studio", "prompt": "hi", "out_dir": str(root / "m"), "backend": "ollama"})
+            self.assertFalse(ok_mcp["isError"])
+            self.assertEqual(seen_kwargs["base_url"], "http://127.0.0.1:11434")
 
 
 if __name__ == "__main__":
