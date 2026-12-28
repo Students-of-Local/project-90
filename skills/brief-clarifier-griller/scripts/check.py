@@ -144,21 +144,27 @@ def _validate_schema(obj: Any) -> list[str]:
             return ["FIX: A complete brief must set missing_fields to [] and questions to []."]
         return []
     if not (1 <= len(mf) <= 5):
-        return ["FIX: Clarification output must list 1 to 5 missing_fields."]
+        return [
+            f"FIX: You emitted {len(mf)} missing_fields; emit between 1 and 5 snake_case fields chosen from {sorted(ALLOWED_FIELDS[atype])}."
+        ]
     allowed = ALLOWED_FIELDS[atype]
     bad_fields = [f for f in mf if f not in allowed]
     if bad_fields:
         return [
-            f"FIX: Invalid missing_fields {bad_fields} for artifact_type='{atype}'; allowed: {sorted(allowed)}."
+            f"FIX: Invalid missing_fields {bad_fields} for artifact_type='{atype}'; choose 1 to 5 strictly from {sorted(allowed)}."
         ]
     if len(set(mf)) != len(mf):
         return ["FIX: missing_fields must not contain duplicates."]
     if not (2 <= len(qs) <= 4):
-        return ["FIX: Clarification output must ask 2 to 4 concrete grilling questions."]
+        return [
+            f"FIX: You emitted {len(qs)} questions; emit between 2 and 4 concise direct questions, each ending with '?'."
+        ]
     for q in qs:
         qs_clean = q.strip()
         if not qs_clean.endswith("?"):
-            return ["FIX: Every grilling question must be a direct question ending with '?'."]
+            return [
+                f"FIX: Question {qs_clean!r} does not end with '?'; rewrite every item in questions as a direct question ending with '?'."
+            ]
         if _BANNED_GENERIC_Q.match(qs_clean):
             return ["FIX: Replace generic filler questions with specific questions about the missing facts."]
         if _BANNED_PLACEHOLDER_OFFER.search(qs_clean):
@@ -215,6 +221,12 @@ def main() -> int:
     except Exception:
         print("FIX: Output must be valid JSON.")
         return 1
+    if args.phase == "runtime" and isinstance(obj, dict) and set(obj.keys()) == REQUIRED_KEYS:
+        if obj.get("status") in ("ready", "needs_clarification") and obj.get("artifact_type") in VALID_TYPES:
+            pre_errs = _ground_runtime(obj, case)
+            if pre_errs:
+                print("\n".join(pre_errs))
+                return 1
     errs = _validate_schema(obj)
     if errs:
         print("\n".join(errs))

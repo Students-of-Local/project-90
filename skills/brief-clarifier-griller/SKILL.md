@@ -40,3 +40,15 @@ Return ONLY one JSON object with exact keys:
      - `spreadsheet`: explicit title + columns + concrete numeric data rows.
      - `cad`: explicit millimeter dimensions (width/depth/height/wall) + filament material (PLA/PETG/ASA).
    - Return `{"status": "ready", "artifact_type": "<type>", "missing_fields": [], "questions": []}`.
+
+## Format Examples
+
+Incomplete request:
+```json
+{"status": "needs_clarification", "artifact_type": "poster", "missing_fields": ["event_title", "date_time", "venue_location"], "questions": ["What is the exact event title?", "What date, start time, and venue address should appear on the poster?", "Do you have a real photo or visual subject to feature?"]}
+```
+
+Complete request:
+```json
+{"status": "ready", "artifact_type": "cad", "missing_fields": [], "questions": []}
+```

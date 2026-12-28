@@ -26,7 +26,7 @@ def _validate_render_input(spec: Any) -> str | None:
             return "FIX: Each key_findings entry must be an object with string claim and source_id."
     refs = spec.get("references")
     if not isinstance(refs, list) or not refs:
-        return "FIX: references must be a non-empty list of {source_id, title, url} objects."
+        return "FIX: references must be a non-empty list of {source_id, title, url} objects (or emit status='refused' if zero sources exist)."
     for ref in refs:
         if (
             not isinstance(ref, dict)
@@ -36,7 +36,7 @@ def _validate_render_input(spec: Any) -> str | None:
             or not ref["title"].strip()
             or not ref["url"].strip().startswith("http")
         ):
-            return "FIX: Each reference must have non-empty string source_id, title, and http(s) url."
+            return "FIX: Each reference must have non-empty string source_id, title, and verbatim http(s) url (if zero sources exist, emit status='refused' with empty lists)."
     if not isinstance(spec.get("cited_urls"), list):
         return "FIX: cited_urls must be a list."
     return None

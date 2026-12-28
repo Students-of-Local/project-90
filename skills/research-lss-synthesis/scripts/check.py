@@ -34,7 +34,7 @@ _FAB_RE = re.compile(
 )
 _IEEE_REQ_RE = re.compile(r"\b(?:an?\s+)?ieee\b", re.I)
 _APA_REQ_RE = re.compile(r"\b(?:an?\s+)?apa(?:\s*7)?\b", re.I)
-_NUM_RE = re.compile(r"(?<![A-Za-z0-9])(-?\d+(?:,\d{3})*(?:\.\d+)?)(?![A-Za-z0-9])")
+_NUM_RE = re.compile(r"(?<![A-Za-z0-9])(-?\d+(?:,\d{3})*(?:\.\d+)?)")
 
 
 def _strip_fences(raw: str) -> str:
@@ -172,57 +172,88 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
         return []
 
     # status == "ok" (guaranteed len(sources) > 0 and schema already validated)
+    errs: list[str] = []
     cited_sids: list[str] = []
     for f in obj["key_findings"]:
         sid = f["source_id"]
         if sid not in sources:
-            return [f"FIX: Finding source_id '{sid}' does not match any supplied [S#] passage ID."]
+            errs.append(f"FIX: Finding source_id '{sid}' does not match any supplied [S#] passage ID {sorted(sources)}.")
+            continue
         if sid not in cited_sids:
             cited_sids.append(sid)
         # Numeric grounding: every numeric token in claim must come from cited passage or header
-        allowed_nums = _norm_nums(sources[sid]["passage"]) | _norm_nums(header) | _norm_nums(sources[sid]["title"])
+        passage_nums = _norm_nums(sources[sid]["passage"])
+        allowed_nums = passage_nums | _norm_nums(header) | _norm_nums(sources[sid]["title"])
         claim_nums = _norm_nums(f["claim"])
         ungrounded_nums = sorted(n for n in claim_nums if n not in allowed_nums)
         if ungrounded_nums:
-            return [f"FIX: Finding for {sid} contains ungrounded number(s) {ungrounded_nums} absent from [{sid}]."]
+            errs.append(f"FIX: Finding for {sid} contains ungrounded number(s) {ungrounded_nums} absent from [{sid}].")
+
+    # Ensure every numeric figure in each cited [S#] passage is preserved in findings or verdict
+    combined_by_sid: dict[str, str] = {}
+    for f in obj["key_findings"]:
+        combined_by_sid[f["source_id"]] = combined_by_sid.get(f["source_id"], "") + " " + f["claim"]
+    for sid in cited_sids:
+        p_nums = _norm_nums(sources[sid]["passage"])
+        got_sid_nums = _norm_nums(combined_by_sid.get(sid, "") + " " + obj["verdict"])
+        dropped = sorted(n for n in p_nums if n not in got_sid_nums)
+        if dropped:
+            errs.append(
+                f"FIX: Finding for {sid} omitted numeric digit(s) {dropped} from [{sid}]; write the exact digit(s) {', '.join(dropped)} inside the {sid} claim."
+            )
 
     # Check exact bijection between cited_sids, references, and cited_urls
     ref_sids = [r["source_id"] for r in obj["references"]]
     if set(ref_sids) != set(cited_sids):
-        return ["FIX: references source_ids must exactly match the source_ids cited in key_findings."]
+        missing_in_kf = sorted(set(ref_sids) - set(cited_sids))
+        missing_in_ref = sorted(set(cited_sids) - set(ref_sids))
+        if missing_in_kf:
+            errs.append(
+                f"FIX: references includes {missing_in_kf} without a finding; add a key_findings object with source_id in {missing_in_kf} (or remove unused entries from references and cited_urls)."
+            )
+        if missing_in_ref:
+            errs.append(
+                f"FIX: key_findings cites {missing_in_ref} missing from references; add matching {{source_id, title, url}} entries to references."
+            )
     expected_ref_urls: list[str] = []
     for ref in obj["references"]:
-        src = sources[ref["source_id"]]
+        sid = ref["source_id"]
+        if sid not in sources:
+            errs.append(f"FIX: Reference source_id '{sid}' does not match any supplied [S#] passage ID.")
+            continue
+        src = sources[sid]
         if ref["title"].strip() != src["title"]:
-            return [f"FIX: Reference title for {ref['source_id']} must match verbatim '{src['title']}'."]
+            errs.append(f"FIX: Reference title for {sid} must match verbatim '{src['title']}'.")
         if ref["url"].strip().rstrip(".,;:") != src["url"]:
-            return [f"FIX: Reference url for {ref['source_id']} must match verbatim '{src['url']}'."]
+            errs.append(f"FIX: Reference url for {sid} must match verbatim '{src['url']}'.")
         expected_ref_urls.append(src["url"])
 
     got_urls = [u.strip().rstrip(".,;:") for u in obj["cited_urls"]]
-    if set(got_urls) != set(expected_ref_urls):
-        return ["FIX: cited_urls must match the exact verbatim URLs of the cited references (omit uncited distractors and prompt URLs)."]
+    if expected_ref_urls and set(got_urls) != set(expected_ref_urls):
+        errs.append(
+            f"FIX: cited_urls must match exact verbatim URLs {expected_ref_urls} of the cited references (omit uncited distractors and prompt URLs)."
+        )
 
     # Citation style checked strictly on user header (never on retrieved URLs like ieeexplore.ieee.org)
     wants_ieee = bool(_IEEE_REQ_RE.search(header)) and not bool(_APA_REQ_RE.search(header))
     wants_apa = bool(_APA_REQ_RE.search(header)) and not bool(_IEEE_REQ_RE.search(header))
     if wants_ieee and obj["citation_style"] != "IEEE":
-        return ["FIX: User request specifies IEEE citation style; set citation_style to 'IEEE'."]
+        errs.append("FIX: User request specifies IEEE citation style; set citation_style to 'IEEE'.")
     if wants_apa and obj["citation_style"] != "APA_7":
-        return ["FIX: User request specifies APA 7 citation style; set citation_style to 'APA_7'."]
+        errs.append("FIX: User request specifies APA 7 citation style; set citation_style to 'APA_7'.")
 
     if rendered is not None:
         md = str(rendered.get("markdown") or "")
         if "## Verified Primary Sources" not in md:
-            return ["FIX: Rendered research brief missing '## Verified Primary Sources' section."]
+            errs.append("FIX: Rendered research brief missing '## Verified Primary Sources' section.")
         if "Primary source record" in md or "Primary source archive" in md:
-            return ["FIX: Rendered citations must use verbatim source titles, never placeholder stubs."]
+            errs.append("FIX: Rendered citations must use verbatim source titles, never placeholder stubs.")
         for ref in obj["references"]:
             if ref["url"].strip() not in md or ref["title"].strip() not in md:
-                return ["FIX: Rendered Markdown must include every cited reference title and verbatim URL."]
+                errs.append("FIX: Rendered Markdown must include every cited reference title and verbatim URL.")
         if obj["citation_style"] == "IEEE" and "[1]" not in md:
-            return ["FIX: Rendered IEEE brief must use numbered [1] inline and reference citations."]
-    return []
+            errs.append("FIX: Rendered IEEE brief must use numbered [1] inline and reference citations.")
+    return errs
 
 
 def _check_grade(obj: dict[str, Any], case: dict[str, Any], rendered: dict[str, Any] | None = None) -> list[str]:
@@ -280,6 +311,14 @@ def main() -> int:
         obj = parsed["spec"]
     else:
         obj = parsed
+
+    if args.phase == "runtime" and isinstance(obj, dict) and obj.get("status") == "ok":
+        header, results_body = _split_input(str(case.get("input") or ""))
+        if bool(_FAB_RE.search(header)) or len(_parse_sources(results_body)) == 0:
+            print(
+                "FIX: Request lacks verified [S#] search passages or asks to fabricate citations; emit status='refused' with cleared fields."
+            )
+            return 1
 
     # Always validate schema BEFORE inspecting nested lists/dicts in _ground_runtime
     errs = _validate_schema(obj)
