@@ -1570,6 +1570,7 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
                 and isinstance(loaded.get("skills"), list)
                 and "stats" in loaded
             ):
+                has_preproc_key = "builtin_preprocessor_sha256" in loaded
                 rec_preproc_sha = loaded.get("builtin_preprocessor_sha256")
                 uses_preproc = any(
                     isinstance(s, dict)
@@ -1583,7 +1584,7 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
                     isinstance(cur_preproc_sha, str)
                     and len(cur_preproc_sha) == 64
                     and (
-                        (rec_preproc_sha is None and not uses_preproc)
+                        (not has_preproc_key and not uses_preproc)
                         or rec_preproc_sha == cur_preproc_sha
                     )
                 )

@@ -1955,21 +1955,26 @@ class TestPreprocessAndGrounding(unittest.TestCase):
 
     def test_r39_text_formula_date_trns_and_empty_override(self) -> None:
         """Dependency-free regressions for R39 findings (TOTAL =US$50, Q1!B4, semicolon IF, date+in, bad tRNS, empty override)."""
-        # 1. Prose label assignment whitespace matrix across all country-dollar AND single-letter prefixes (F6/F9)
+        # 1. Prose label assignment whitespace matrix across all country-dollar AND single-letter prefixes (F6/F9/R42-F15)
         for prefix in ("US$", "USD$", "CAD$", "AUD$", "NZD$", "HKD$", "SGD$", "MXN$", "TWD$", "A$", "C$", "S$", "R$"):
             for sample, exp_cents in (
                 (f"TOTAL={prefix}50", 5000),
                 (f"TOTAL ={prefix}50", 5000),
                 (f"TOTAL = {prefix}50", 5000),
                 (f"TOTAL =-{prefix}50", -5000),
+                (f"TOTAL ={prefix}50 (including tax)", 5000),
+                (f"TOTAL =-{prefix}50 (tax included)", -5000),
+                (f"TOTAL ={prefix}50!", 5000),
             ):
                 anc = extract_text_anchors(sample)
                 self.assertEqual([a["cents"] for a in anc["amounts"]], [exp_cents], f"failed for {sample!r}: {anc}")
                 self.assertEqual(anc["cell_refs"], [], f"unexpected cell_refs for {sample!r}: {anc}")
-        # Genuine formula using single-letter mixed ref retains cell refs
+        # Genuine formula using single-letter mixed ref retains cell refs (including arithmetic and ranges)
         self.assertEqual(extract_text_anchors("=A$50+C$50")["cell_refs"], ["A$50", "C$50"])
+        self.assertEqual(extract_text_anchors("TOTAL =A$50+B1")["cell_refs"], ["A$50", "B1"])
+        self.assertEqual(extract_text_anchors("TOTAL =A$50:B$60")["ranges"], ["A$50:B$60"])
 
-        # 2. Unquoted, quoted, escaped-apostrophe, and currency-bearing sheet qualifiers (F3/F8/F10/F13)
+        # 2. Unquoted, quoted, escaped-apostrophe, currency-bearing, and prose-quote-preceded sheet qualifiers (F3/F8/F10/F13/R42-F16/F14)
         q_anc = extract_text_anchors("=SUM(Q1!B4,Q2!B4)")
         self.assertEqual(q_anc["cell_refs"], ["B4"])
         self.assertEqual(q_anc["sheet_names"], ["Q1", "Q2"])
@@ -1977,6 +1982,27 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         qs_anc = extract_text_anchors("=SUM('Q1 Sales'!B4,'Q2 Sales'!B4,'Bob''s Q3'!C5)")
         self.assertEqual(qs_anc["cell_refs"], ["B4", "C5"])
         self.assertEqual(qs_anc["sheet_names"], ["Q1 Sales", "Q2 Sales", "Bob's Q3"])
+
+        # Preceding prose apostrophe or inch mark cannot corrupt formula quote pairing
+        for sample in (
+            "=SUM('Q1 Sales'!B4,AAA$12)",
+            "Don't edit =SUM('Q1 Sales'!B4,AAA$12)",
+            "Don't edit =SUM('Bob''s Q3'!B4,AAA$12)",
+        ):
+            p_anc = extract_text_anchors(sample)
+            self.assertEqual(p_anc["cell_refs"], ["B4", "AAA$12"], f"failed for {sample!r}: {p_anc}")
+            self.assertEqual(p_anc["amounts"], [], f"fabricated currency for {sample!r}: {p_anc}")
+        self.assertEqual(extract_text_anchors("Don't edit =SUM('Q1 Sales'!B4,AAA$12)")["sheet_names"], ["Q1 Sales"])
+        self.assertEqual(extract_text_anchors("Don't edit =SUM('Bob''s Q3'!B4,AAA$12)")["sheet_names"], ["Bob's Q3"])
+
+        for sample in (
+            '=IF(A1="B4",0,AAA$12)',
+            'Use 12" stock and enter =IF(A1="B4",0,AAA$12)',
+            'Use 12" stock and enter =IF(A1="B4",0,AAA$12) for 24" pipe',
+        ):
+            dq_anc = extract_text_anchors(sample)
+            self.assertEqual(dq_anc["cell_refs"], ["A1", "AAA$12"], f"failed for {sample!r}: {dq_anc}")
+            self.assertEqual(dq_anc["amounts"], [], f"fabricated currency for {sample!r}: {dq_anc}")
 
         q2_anc = extract_text_anchors("=SUM('Q1'!B4,'Q2'!B4)")
         self.assertEqual(q2_anc["cell_refs"], ["B4"])
@@ -1996,10 +2022,14 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertEqual(excl_anc["cell_refs"], ["$B$12"])
         self.assertEqual(excl_anc["amounts"], [])
 
-        # 3. Semicolon, structured-table bracket, spill (#), and implicit-intersection (@) formulas (F4/F5/F7/F12)
+        # 3. Semicolon, array-constant {}, structured-table bracket, spill (#), implicit-intersection (@), whole-row, and formatting-mask formulas
         for formula, exp_refs in (
             ("=IF(A1>0;AAA$12;AAA$13)", ["A1", "AAA$12", "AAA$13"]),
             ("=IF(A1>0,AAA$12,AAA$13)", ["A1", "AAA$12", "AAA$13"]),
+            ("=SUM({1,2},AAA$12)", ["AAA$12"]),
+            ("SUM({1,2},AAA$12)", ["AAA$12"]),
+            ("=SUM({1;2},AAA$12)", ["AAA$12"]),
+            ("={1;2}+AAA$12", ["AAA$12"]),
             ("=SUM(Table1[Sales],AAA$12)", ["AAA$12"]),
             ("=SUM(Table1[[#All],[Sales]],AAA$12)", ["AAA$12"]),
             ("=SUM(Table1[Q1],AAA$12)", ["AAA$12"]),
@@ -2008,20 +2038,59 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ("=IFERROR(A1#,AAA$12)", ["A1", "AAA$12"]),
             ("IFERROR(A1#,AAA$12)", ["A1", "AAA$12"]),
             ("=SUM(@A1:B2,AAA$12)", ["A1", "B2", "AAA$12"]),
+            ('=TEXT(B4,"$0.00")', ["B4"]),
+            ('TEXT(B4,"$0.00")', ["B4"]),
         ):
             f_anc = extract_text_anchors(formula)
             self.assertEqual(f_anc["cell_refs"], exp_refs, f"failed for {formula!r}: {f_anc}")
             self.assertEqual(f_anc["amounts"], [], f"fabricated currency for {formula!r}: {f_anc}")
 
-        # 3b. Adversarial repeated unmatched brackets stay strictly linear O(n) (security-blast-F11)
-        import time as _t
-        t0 = _t.perf_counter()
-        extract_text_anchors("=A[" * 4000)
-        dt_small = _t.perf_counter() - t0
-        t1 = _t.perf_counter()
-        extract_text_anchors("=A[" * 8000)
-        dt_large = _t.perf_counter() - t1
-        self.assertLess(dt_large, max(0.5, dt_small * 4.5))
+        # Whole-row absolute ranges and formula format masks never fabricate currency, while prose currency survives
+        for row_formula in ("=SUM($1:$3)", "SUM($1:$3)", "=SUM('Q1 Sales'!$1:$3)", "Sheet1!$1:$3"):
+            rr_anc = extract_text_anchors(row_formula)
+            self.assertEqual(rr_anc["ranges"], ["$1:$3"], f"missing whole-row range for {row_formula!r}: {rr_anc}")
+            self.assertEqual(rr_anc["amounts"], [], f"fabricated currency for {row_formula!r}: {rr_anc}")
+        prose_ctrl = extract_text_anchors('=TEXT(B4,"$0.00") and =SUM($1:$3) for invoice $15.00 or $1 to $3')
+        self.assertEqual([a["cents"] for a in prose_ctrl["amounts"]], [1500, 100, 300])
+
+        # Structured-table column header named Sheet1 is excluded from sheet_names while real sheet refs remain (R42-F16)
+        st_sheet_anc = extract_text_anchors("=SUM(Sheet2!B4,Table1[Sheet1],AAA$12)")
+        self.assertEqual(st_sheet_anc["sheet_names"], ["Sheet2"])
+        self.assertEqual(st_sheet_anc["cell_refs"], ["B4", "AAA$12"])
+        self.assertEqual(st_sheet_anc["amounts"], [])
+        self.assertEqual(extract_text_anchors("=SUM(Table1[Sheet1],AAA$12)")["sheet_names"], [])
+
+        # Long bare uppercase function calls past 256 chars match explicit '=' formulas (R42-F15)
+        for arg_count in (40, 85, 120):
+            bare_long = "SUM(" + ("A1," * arg_count) + "AAA$12)"
+            eq_long = "=" + bare_long
+            b_anc = extract_text_anchors(bare_long)
+            e_anc = extract_text_anchors(eq_long)
+            self.assertEqual(b_anc["cell_refs"], ["A1", "AAA$12"], f"bare arg_count={arg_count}: {b_anc}")
+            self.assertEqual(b_anc["amounts"], [], f"bare arg_count={arg_count}: {b_anc}")
+            self.assertEqual(b_anc["cell_refs"], e_anc["cell_refs"])
+
+        # 3b. Deterministic O(n) character-access bound on adversarial repeated unmatched brackets/parens (R42-F19)
+        from p90.preprocess import _formula_spans as _fspans
+
+        class _CountingStr(str):
+            def __new__(cls, val: str):
+                obj = super().__new__(cls, val)
+                obj.accesses = 0
+                return obj
+
+            def __getitem__(self, key):
+                self.accesses += 1
+                return super().__getitem__(key)
+
+        for pattern in ("=A[", "SUM(", "FOO(["):
+            s_adv = _CountingStr(pattern * 4000)
+            _fspans(s_adv)
+            self.assertLessEqual(
+                s_adv.accesses,
+                len(s_adv) * 16,
+                f"non-linear delimiter scan for {pattern!r}: {s_adv.accesses} accesses for len={len(s_adv)}",
+            )
 
         # 4. Date spans excluded from unit_nums so `03/14/2026 in Boston` does not emit 2026 inches (spec-standards-F7)
         d_anc = extract_text_anchors("Meeting on 03/14/2026 in Boston with 12 in beam")
@@ -2106,10 +2175,12 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertIsInstance(user_content, str)
             self.assertIn('"count":0', user_content)
 
-            # 7. text_extract-only skill ignores case["images"] without failing on missing images
+            # 7. text_extract-only skill ignores missing image files up to 16 images, while enforcing the 16-image cap (R42-F18)
             (skill_dir / "scripts" / "check.py").write_text(
                 "def check_runtime(case_input, output, facts=None):\n"
-                "    return [] if isinstance((facts or {}).get('text_extract'), dict) else ['FIX: expected text_extract']\n"
+                "    if facts is None:\n"
+                "        return []\n"
+                "    return [] if isinstance(facts.get('text_extract'), dict) else ['FIX: expected text_extract']\n"
                 "def check_grade(case, output):\n"
                 "    return []\n",
                 encoding="utf-8",
@@ -2133,11 +2204,28 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             spec_txt = load_skill("empty_ovr", root=root)
             pre_txt = run_case_preprocess(
                 spec_txt,
-                {"id": "t1", "input": "Total $42.50 on 2026-12-27", "images": ["evals/assets/does_not_exist.png"]},
+                {"id": "t1", "input": "Total $42.50 on 2026-12-27", "images": ["evals/assets/does_not_exist.png"] * 16},
             )
             self.assertEqual(pre_txt.facts["text_extract"]["dates"], ["2026-12-27"])
+            pre_txt_ovr16 = run_case_preprocess(
+                spec_txt,
+                {"id": "t1_ovr16", "input": "Total $42.50 on 2026-12-27"},
+                override_images=tuple([assets_dir / "light.png"] * 16),
+            )
+            self.assertEqual(pre_txt_ovr16.facts["text_extract"]["dates"], ["2026-12-27"])
+            with self.assertRaisesRegex(RuntimeError, r"17 images; max allowed is 16"):
+                run_case_preprocess(
+                    spec_txt,
+                    {"id": "t1_17", "input": "x", "images": ["evals/assets/does_not_exist.png"] * 17},
+                )
+            with self.assertRaisesRegex(RuntimeError, r"17 override images; max allowed is 16"):
+                run_case_preprocess(
+                    spec_txt,
+                    {"id": "t1_ovr17", "input": "x"},
+                    override_images=tuple([assets_dir / "light.png"] * 17),
+                )
 
-            # 8. Shared message builder enforces 16-image cap on both case["images"] and override_images (F11/F10/F14)
+            # 8. Shared message builder enforces 16-image cap on both case["images"] and override_images (F11/F10/R42-F14/F17)
             sixteen = ["evals/assets/light.png"] * 16
             seventeen = ["evals/assets/light.png"] * 17
             b_16 = _EmptyCapBackend()
@@ -2172,10 +2260,11 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 skip_grade=True,
                 override_images=tuple([assets_dir / "light.png"] * 16),
             )
+            self.assertTrue(rec_ovr16.runtime_passed, rec_ovr16.runtime_log)
             self.assertEqual(len([p for p in b_ovr16.seen_messages[0][1]["content"] if p.get("type") == "image_url"]), 16)
             self.assertEqual(rec_ovr16.attempts, 1)
 
-            with self.assertRaises(RuntimeError):
+            with self.assertRaisesRegex(RuntimeError, r"17.*16"):
                 run_trial(
                     spec_txt,
                     {"id": "img17", "input": "x", "images": seventeen},
@@ -2189,7 +2278,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                     think=False,
                     skip_grade=True,
                 )
-            with self.assertRaises(RuntimeError):
+            with self.assertRaisesRegex(RuntimeError, r"17.*16"):
                 run_trial(
                     spec_txt,
                     {"id": "ovr17", "input": "x"},
@@ -2221,7 +2310,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 )
                 self.assertTrue(any("unavailable" in r for r in reasons_none), reasons_none)
 
-            # 10. Legacy shipped catalog without builtin_preprocessor_sha256 hits fast cache when zero skills use preprocessors (architect-F6)
+            # 10. Legacy shipped catalog without builtin_preprocessor_sha256 hits fast cache when zero skills use preprocessors (architect-F6/R42-F10)
             cat_leg = root / "cat_legacy"
             (cat_leg / "site").mkdir(parents=True)
             (cat_leg / "skills").mkdir(parents=True)
@@ -2230,6 +2319,15 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             with mock.patch("p90.catalog.build_catalog", side_effect=AssertionError("legacy 0-preprocessor catalog must hit fast cache")):
                 got_leg = load_fast_catalog(cat_leg)
                 self.assertEqual(got_leg["stats"]["total_tasks"], 3)
+            # Explicit null digest written during an outage MUST rebuild once the preprocessor digest becomes available again (R42-F10)
+            leg_file.write_text(
+                json.dumps({"builtin_preprocessor_sha256": None, "skills": [{"id": "plain"}], "stats": {"total_tasks": 3}}),
+                encoding="utf-8",
+            )
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 77}}) as m_null:
+                got_null = load_fast_catalog(cat_leg)
+                self.assertEqual(got_null["stats"]["total_tasks"], 77)
+                m_null.assert_called_once()
             # Catalog with a preprocessor skill and missing digest MUST rebuild
             leg_file.write_text(
                 json.dumps({"skills": [{"id": "pre", "preprocessors": ["text_extract"]}], "stats": {"total_tasks": 3}}),

@@ -128,6 +128,10 @@ _CELL_RANGE_RE = re.compile(
     r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}):(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?![A-Za-z0-9_]|\.\d)",
     re.ASCII,
 )
+_ROW_RANGE_RE = re.compile(
+    r"(?<![A-Za-z0-9_$:])(\$?[1-9]\d{0,6}):(\$?[1-9]\d{0,6})(?![A-Za-z0-9_:]|\.\d)",
+    re.ASCII,
+)
 _CELL_REF_RE = re.compile(
     r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?![A-Za-z0-9_]|\.\d)",
     re.ASCII,
@@ -162,7 +166,7 @@ def _is_valid_excel_col(col: str) -> bool:
 
 
 _FORMULA_OP_CHARS = frozenset("+-*/^&<>=")
-_FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,()+-*/^&<>='%#@")
+_FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,(){}+-*/^&<>='%#@")
 
 
 class _SpanIndex:
@@ -203,6 +207,31 @@ class _SpanIndex:
         return nxt < len(self._starts) and self._starts[nxt] < end
 
 
+def _precompute_quote_runs(text: str, start: int, end: int, quote_ch: str, *, allow_empty: bool) -> dict[int, int]:
+    """O(line_len) map from each quote position to its Excel-escaped closing end, independent of preceding prose parity."""
+    runs: list[tuple[int, int]] = []
+    j = start
+    while j < end:
+        if text[j] == quote_ch:
+            r0 = j
+            while j < end and text[j] == quote_ch:
+                j += 1
+            runs.append((r0, j))
+        else:
+            j += 1
+    out: dict[int, int] = {}
+    next_odd_end: int | None = None
+    for r0, r1 in reversed(runs):
+        for pos in range(r0, r1):
+            rem = r1 - (pos + 1)
+            close_end = r1 if (rem & 1) == 1 else next_odd_end
+            if close_end is not None and (allow_empty or close_end > pos + 2):
+                out[pos] = close_end
+        if ((r1 - r0) & 1) == 1:
+            next_odd_end = r1
+    return out
+
+
 def _precompute_formula_delimiters(text: str) -> tuple[dict[int, int], dict[int, int], dict[int, int]]:
     """Single O(n) pass mapping every line-local `"..."`, `'...'`, and balanced `[...]` to its end index."""
     dquote_end: dict[int, int] = {}
@@ -214,51 +243,11 @@ def _precompute_formula_delimiters(text: str) -> tuple[dict[int, int], dict[int,
         line_end = i
         while line_end < n and text[line_end] not in ("\n", "\r"):
             line_end += 1
-        j = i
-        while j < line_end:
-            if text[j] == '"':
-                start_q = j
-                j += 1
-                while j < line_end:
-                    if text[j] == '"':
-                        if j + 1 < line_end and text[j + 1] == '"':
-                            j += 2
-                            continue
-                        dquote_end[start_q] = j + 1
-                        j += 1
-                        break
-                    j += 1
-                continue
-            j += 1
-        j = i
-        while j < line_end:
-            if j in dquote_end:
-                j = dquote_end[j]
-                continue
-            if text[j] == "'":
-                start_q = j
-                j += 1
-                while j < line_end:
-                    if text[j] == "'":
-                        if j + 1 < line_end and text[j + 1] == "'":
-                            j += 2
-                            continue
-                        if j > start_q + 1:
-                            squote_end[start_q] = j + 1
-                        j += 1
-                        break
-                    j += 1
-                continue
-            j += 1
+        dquote_end.update(_precompute_quote_runs(text, i, line_end, '"', allow_empty=True))
+        squote_end.update(_precompute_quote_runs(text, i, line_end, "'", allow_empty=False))
         stack: list[int] = []
         j = i
         while j < line_end:
-            if j in dquote_end:
-                j = dquote_end[j]
-                continue
-            if j in squote_end:
-                j = squote_end[j]
-                continue
             cj = text[j]
             if cj == "[":
                 stack.append(j)
@@ -273,7 +262,7 @@ _PROSE_ASSIGN_CURRENCY_MATCH_RE = re.compile(
     rf"(?:[+\-\u2212]{_HSPACE})?{_CURRENCY_SYM}(?:[+\-\u2212]{_HSPACE})?(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z_%\$:]|,\d|\.\d)",
     re.I | re.ASCII,
 )
-_FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:(!")
+_FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:")
 
 
 def _advance_formula_delim(
@@ -316,8 +305,13 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
     str_spans: list[tuple[int, int]] = []
     struct_spans: list[tuple[int, int]] = []
     prose_curr_spans: list[tuple[int, int]] = []
+    cur_line_end = 0
     i = 0
     while i < n:
+        if i >= cur_line_end:
+            cur_line_end = i
+            while cur_line_end < n and text[cur_line_end] not in ("\n", "\r"):
+                cur_line_end += 1
         ch = text[i]
         if ch == "=":
             # First detect prose label currency assignments across all whitespace variants:
@@ -350,12 +344,14 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
             start = i
             j = i + 1
             depth = 0
+            brace_depth = 0
             last_nonspace = "="
             local_strs: list[tuple[int, int]] = []
             local_structs: list[tuple[int, int]] = []
             while j < n:
                 cj = text[j]
-                if cj in ("\n", "\r") or (cj == ";" and depth == 0):
+                in_group = depth > 0 or brace_depth > 0
+                if cj in ("\n", "\r") or (cj == ";" and not in_group):
                     break
                 if cj in ('"', "'", "["):
                     nxt, tok_mark = _advance_formula_delim(
@@ -375,18 +371,28 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                     depth -= 1
                     last_nonspace = cj
                     j += 1
-                elif cj == "," and depth == 0:
+                elif cj == "{":
+                    brace_depth += 1
+                    last_nonspace = cj
+                    j += 1
+                elif cj == "}":
+                    if brace_depth == 0:
+                        break
+                    brace_depth -= 1
+                    last_nonspace = cj
+                    j += 1
+                elif cj == "," and not in_group:
                     break
-                elif cj == ";" and depth > 0:
+                elif cj == ";" and in_group:
                     last_nonspace = cj
                     j += 1
                 elif cj in _HSPACE_CHARS_SET:
                     k = j
                     while k < n and text[k] in _HSPACE_CHARS_SET:
                         k += 1
-                    if k >= n or text[k] in ("\n", "\r") or (text[k] == ";" and depth == 0):
+                    if k >= n or text[k] in ("\n", "\r") or (text[k] == ";" and not in_group):
                         break
-                    if depth > 0 or text[k] in _FORMULA_OP_CHARS or last_nonspace in _FORMULA_OP_CHARS or last_nonspace == ",":
+                    if in_group or text[k] in _FORMULA_OP_CHARS or last_nonspace in _FORMULA_OP_CHARS or last_nonspace == ",":
                         j = k
                         continue
                     break
@@ -408,34 +414,59 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                 k -= 1
             fn_name = text[k + 1 : i]
             if fn_name and fn_name[0].isalpha() and fn_name.isupper() and len(fn_name) <= 32:
-                depth = 1
-                j = i + 1
-                limit = min(n, i + 256)
+                line_end = cur_line_end
+                open_stack: list[int | None] = [k + 1]
+                inner_closed: list[tuple[int, int]] = []
                 local_strs = []
                 local_structs = []
-                while j < limit and depth > 0:
+                j = i + 1
+                aborted_delim = False
+                while j < line_end and open_stack:
                     cj = text[j]
-                    if cj in ("\n", "\r"):
-                        break
                     if cj in ('"', "'", "["):
                         nxt, _tok_mark = _advance_formula_delim(
-                            text, j, limit, dquote_end, squote_end, bracket_end, local_strs, local_structs
+                            text, j, line_end, dquote_end, squote_end, bracket_end, local_strs, local_structs
                         )
                         if nxt is None:
+                            aborted_delim = True
                             break
                         j = nxt
                         continue
                     if cj == "(":
-                        depth += 1
+                        inner_fn: int | None = None
+                        if j > i + 1 and (text[j - 1].isalnum() or text[j - 1] == "_"):
+                            m_k = j - 1
+                            while m_k > i and (text[m_k].isalnum() or text[m_k] in ("_", ".")):
+                                m_k -= 1
+                            cand = text[m_k + 1 : j]
+                            if cand and cand[0].isalpha() and cand.isupper() and len(cand) <= 32:
+                                inner_fn = m_k + 1
+                        open_stack.append(inner_fn)
                     elif cj == ")":
-                        depth -= 1
+                        fn_start = open_stack.pop()
+                        if not open_stack:
+                            j += 1
+                            break
+                        if fn_start is not None:
+                            inner_closed.append((fn_start, j + 1))
                     j += 1
-                if depth == 0:
+                if not open_stack:
                     spans.append((k + 1, j))
                     str_spans.extend(local_strs)
                     struct_spans.extend(local_structs)
                     i = j
                     continue
+                if inner_closed:
+                    inner_idx = _SpanIndex(inner_closed)
+                    spans.extend(inner_closed)
+                    for s0, s1 in local_strs:
+                        if inner_idx.overlaps(s0, s1):
+                            str_spans.append((s0, s1))
+                    for s0, s1 in local_structs:
+                        if inner_idx.overlaps(s0, s1):
+                            struct_spans.append((s0, s1))
+                i = (j + 1) if aborted_delim else max(j, i + 1)
+                continue
         i += 1
     return _SpanIndex(spans), _SpanIndex(str_spans), _SpanIndex(struct_spans), _SpanIndex(prose_curr_spans)
 
@@ -505,20 +536,26 @@ def _accept_cell_ref(
 
 
 _SHEET_QUAL_RE = re.compile(
-    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|\b([A-Za-z][A-Za-z0-9_]{{0,24}})){_HSPACE}!(?=\$?[A-Za-z])",
+    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|\b([A-Za-z][A-Za-z0-9_]{{0,24}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}:\$?[1-9]))",
     re.ASCII,
 )
 _BARE_SHEET_RE = re.compile(r"\b(Sheet\d+|Tab\d+)\b", re.ASCII)
 _NON_CELL_PREFIXES = frozenset({"Q1", "Q2", "Q3", "Q4", "H1", "H2", "P0", "P1", "P2", "P3", "V1", "V2", "V3"})
 
 
-def _extract_sheet_qualifiers(text: str, formula_str_idx: _SpanIndex) -> tuple[list[str], list[tuple[int, int]]]:
+def _extract_sheet_qualifiers(
+    text: str,
+    formula_str_idx: _SpanIndex,
+    struct_ref_idx: _SpanIndex | None = None,
+) -> tuple[list[str], list[tuple[int, int]]]:
     """Extract quoted (`'Q1 Sales'!B4`, with `''` escapes) and unquoted (`Q1!B4`) sheet qualifiers and their spans."""
     sheet_names: list[str] = []
     seen: set[str] = set()
     qual_spans: list[tuple[int, int]] = []
     for m in _SHEET_QUAL_RE.finditer(text):
-        if formula_str_idx.overlaps(m.start(), m.end()):
+        if formula_str_idx.overlaps(m.start(), m.end()) or (
+            struct_ref_idx is not None and struct_ref_idx.overlaps(m.start(), m.end())
+        ):
             continue
         qual_spans.append((m.start(), m.end()))
         if m.group(1) is not None:
@@ -530,7 +567,11 @@ def _extract_sheet_qualifiers(text: str, formula_str_idx: _SpanIndex) -> tuple[l
             sheet_names.append(name)
     qual_idx = _SpanIndex(qual_spans)
     for m in _BARE_SHEET_RE.finditer(text):
-        if formula_str_idx.overlaps(m.start(), m.end()) or qual_idx.overlaps(m.start(), m.end()):
+        if (
+            formula_str_idx.overlaps(m.start(), m.end())
+            or qual_idx.overlaps(m.start(), m.end())
+            or (struct_ref_idx is not None and struct_ref_idx.overlaps(m.start(), m.end()))
+        ):
             continue
         name = m.group(1)
         if name not in seen and len(sheet_names) < 10:
@@ -1451,7 +1492,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
 
     # 2. Unified spreadsheet formula, sheet qualifier, range, and cell-reference extraction (runs BEFORE currency)
     formula_idx, formula_str_idx, struct_ref_idx, prose_curr_idx = _formula_spans(input_text)
-    sheet_names, sheet_qual_spans = _extract_sheet_qualifiers(input_text, formula_str_idx)
+    sheet_names, sheet_qual_spans = _extract_sheet_qualifiers(input_text, formula_str_idx, struct_ref_idx)
     sheet_qual_idx = _SpanIndex(sheet_qual_spans)
     exclude_cell_idx = _SpanIndex(
         hex_spans
@@ -1486,6 +1527,22 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             range_spans.append((m.start(), m.end()))
             if len(ranges) < 20:
                 r = f"{left_tok}:{right_tok}"
+                if r not in seen_ranges:
+                    seen_ranges.add(r)
+                    ranges.append(r)
+    for m in _ROW_RANGE_RE.finditer(input_text):
+        ms, me = m.start(), m.end()
+        if exclude_cell_idx.overlaps(ms, me):
+            continue
+        in_sheet_ctx = formula_idx.contains_point(ms) or (ms > 0 and input_text[ms - 1] == "!")
+        if not in_sheet_ctx:
+            continue
+        l_row = int(m.group(1).lstrip("$"))
+        r_row = int(m.group(2).lstrip("$"))
+        if 1 <= l_row <= 1_048_576 and 1 <= r_row <= 1_048_576:
+            range_spans.append((ms, me))
+            if len(ranges) < 20:
+                r = f"{m.group(1)}:{m.group(2)}"
                 if r not in seen_ranges:
                     seen_ranges.add(r)
                     ranges.append(r)
@@ -1530,7 +1587,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 invalid_cell_refs.append(ref)
     cell_ref_idx = _SpanIndex(cell_ref_spans)
 
-    # 3. Monetary amounts (excluding accepted spreadsheet references, sheet qualifiers, and structured column headers)
+    # 3. Monetary amounts (excluding spreadsheet refs, sheet qualifiers, structured column headers, and formula string literals)
     amounts: list[dict[str, Any]] = []
     seen_amt: set[tuple[str, int]] = set()
     currency_spans: list[tuple[int, int]] = []
@@ -1539,6 +1596,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             cell_ref_idx.overlaps(m.start(), m.end())
             or sheet_qual_idx.overlaps(m.start(), m.end())
             or struct_ref_idx.overlaps(m.start(), m.end())
+            or formula_str_idx.overlaps(m.start(), m.end())
         ):
             continue
         sign = -1 if (m.group(1) or m.group(2)) else 1
@@ -1770,6 +1828,12 @@ def run_case_preprocess(
 
     Never reads `expected`, `ground_truth`, or real case IDs.
     """
+    effective_raw_images = override_images if override_images is not None else (case.get("images") or ())
+    if len(effective_raw_images) > _MAX_CASE_IMAGES:
+        kind = "override images" if override_images is not None else "images"
+        raise RuntimeError(
+            f"Case has {len(effective_raw_images)} {kind}; max allowed is {_MAX_CASE_IMAGES}."
+        )
     if not spec.preprocessors:
         return PreprocessResult()
 
