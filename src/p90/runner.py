@@ -139,12 +139,12 @@ def _build_user_message(
     case: dict[str, Any],
     prompt_text: str,
     *,
-    override_images: tuple[Path, ...] = (),
+    override_images: tuple[Path, ...] | None = None,
 ) -> dict[str, Any]:
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
     images = case.get("images")
     audio = case.get("audio")
-    if not images and not audio and not override_images:
+    if not override_images and not images and not audio:
         return {"role": "user", "content": prompt_text}
     parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
     if override_images:
@@ -188,6 +188,9 @@ def run_trial(
     executor: Executor | None = None,
     decision: DecisionBackend | None = None,
     decision_min_confidence: float = 0.0,
+    skip_grade: bool = False,
+    preserve_full_output: bool = False,
+    override_images: tuple[Path, ...] | None = None,
 ) -> TrialRecord:
     # Hybrid forces the decision model on any skill; a skill naming one in its manifest uses it when distilled.
     uses_decision = mode == "hybrid" or (mode == "distilled" and bool(spec.manifest.get("decision_model")))
@@ -206,7 +209,7 @@ def run_trial(
         runtime_payload = runtime_case_payload(case, include_input=reads_input)
         messages = [
             {"role": "system", "content": "You are a helpful assistant. Follow the user's request carefully."},
-            _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}"),
+            _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}", override_images=override_images),
         ]
         attempts_limit = 1
     elif mode in {"distilled", "hybrid"}:
@@ -224,10 +227,10 @@ def run_trial(
                     spec,
                     case,
                     prompt_with_facts,
-                    override_images=pre.enhanced_images,
+                    override_images=(pre.enhanced_images or override_images),
                 )
         else:
-            user_msg = _build_user_message(spec, case, input_text)
+            user_msg = _build_user_message(spec, case, input_text, override_images=override_images)
         runtime_facts = pre.facts if has_pre else None
         runtime_payload = runtime_case_payload(case, include_input=reads_input, facts=runtime_facts)
         messages = [
@@ -354,7 +357,10 @@ def run_trial(
             },
         ]
 
-    grade = run_checker(spec.checker_path, "grade", case, final_output, executor=executor)
+    if skip_grade:
+        grade = CheckResult(passed=last_runtime.passed, output="SKIPPED", exit_code=0 if last_runtime.passed else 1)
+    else:
+        grade = run_checker(spec.checker_path, "grade", case, final_output, executor=executor)
     avg_tps = round(statistics.mean(tps_samples), 1) if tps_samples else 0.0
 
     common = dict(
@@ -369,7 +375,7 @@ def run_trial(
         latency_ms=round(total_latency_ms, 1),
         tokens_out=total_tokens_out,
         tok_per_sec=avg_tps,
-        final_output=final_output[:65536],
+        final_output=final_output if preserve_full_output else final_output[:65536],
     )
     if uses_decision:
         return HybridTrialRecord(**common, decisions=decision_record(fields, answers))
