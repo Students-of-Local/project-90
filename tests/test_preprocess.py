@@ -1995,6 +1995,10 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ("TOTAL = US$50+B1", ["US$50", "B1"]),
             ("TOTAL=-A$50+B1", ["A$50", "B1"]),
             ("TOTAL =CAD$50+B1", ["CAD$50", "B1"]),
+            ("TOTAL=B4+US$50", ["B4", "US$50"]),
+            ("TOTAL = B4+US$50", ["B4", "US$50"]),
+            ("TOTAL=B1+US$50", ["B1", "US$50"]),
+            ("TOTAL=US$50%+B1", ["US$50", "B1"]),
             ("TOTAL =A$50#", ["A$50"]),
             ("TOTAL=US$50#", ["US$50"]),
             ("In B4 enter =A$50", ["B4", "A$50"]),
@@ -2003,11 +2007,40 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ("Type =C$50", ["C$50"]),
             ("SUM(B4)+AAA$12", ["B4", "AAA$12"]),
             ("=SUM(B4)+AAA$12", ["B4", "AAA$12"]),
+            ("SUM(B4)%+AAA$12", ["B4", "AAA$12"]),
+            ("=SUM(B4)%+AAA$12", ["B4", "AAA$12"]),
+            ("=SUM(\u7a0e\u7387,US$50)", ["US$50"]),
+            ("SUM(\u7a0e\u7387,US$50)", ["US$50"]),
         ):
             fa = extract_text_anchors(f_sample)
             self.assertEqual(fa["cell_refs"], f_refs, f"failed for {f_sample!r}: {fa}")
             self.assertEqual(fa["amounts"], [], f"fabricated currency for {f_sample!r}: {fa}")
         self.assertEqual(extract_text_anchors("TOTAL =A$50:B$60")["ranges"], ["A$50:B$60"])
+        for rr_assign in ("TOTAL=$1:$3", "TOTAL = $1:$3", "=SUM(\u7a0e\u7387,$1:$3)"):
+            rra = extract_text_anchors(rr_assign)
+            self.assertEqual(rra["ranges"], ["$1:$3"], f"{rr_assign!r}: {rra}")
+            self.assertEqual(rra["amounts"], [], f"{rr_assign!r}: {rra}")
+        # Prose monetary subtraction and rate suffixes inside assignments retain amounts and emit no bogus inches (R44-F29/F25/F33)
+        for m_sample, exp_cents in (
+            ("TOTAL=US$100-42.50 in USD = $57.50", [10000, -4250, 5750]),
+            ("TOTAL = US$100-42.50 in USD", [10000, -4250]),
+            ("TOTAL = US$50/month", [5000]),
+            ("Total $100-42.50 in usd", [10000, -4250]),
+            ("Total $100-42.50 IN USD", [10000, -4250]),
+        ):
+            ma = extract_text_anchors(m_sample)
+            self.assertEqual([a["cents"] for a in ma["amounts"]], exp_cents, f"{m_sample!r}: {ma}")
+            self.assertEqual(ma["unit_numbers"], [], f"{m_sample!r}: {ma}")
+        # Unquoted 26..31-char sheet names and leading underscore sheet names (R44-F32/F27)
+        for sh_expr, exp_sh, exp_cells in (
+            ("=SUM(QuarterlyBudgetForecast2026!B4)", ["QuarterlyBudgetForecast2026"], ["B4"]),
+            ("=SUM(_Sales!B4)", ["_Sales"], ["B4"]),
+            ("=SUM(B4.ABCDEFGHIJKLMNOPQRSTUVW!C5)", ["B4.ABCDEFGHIJKLMNOPQRSTUVW"], ["C5"]),
+            ("=SUM(A123456789012345678901234567890!D2)", ["A123456789012345678901234567890"], ["D2"]),
+        ):
+            sha = extract_text_anchors(sh_expr)
+            self.assertEqual(sha["sheet_names"], exp_sh, f"{sh_expr!r}: {sha}")
+            self.assertEqual(sha["cell_refs"], exp_cells, f"{sh_expr!r}: {sha}")
         # Prose after a completed bare call remains currency (R43-F13 control)
         bc_ctrl = extract_text_anchors("SUM(B4) cost $12")
         self.assertEqual(bc_ctrl["cell_refs"], ["B4"])
@@ -2412,7 +2445,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 )
             self.assertEqual(len(b_bare17.seen_messages), 0)
 
-            # PNG bytes saved with .jpg suffix emit validated data:image/png MIME, and image_stats snapshot prevents TOCTOU drift (R43-F24/F23)
+            # PNG bytes saved with .jpg suffix emit validated data:image/png MIME; non-image bytes and unsupported .bin suffixes fail closed in all modes (R43-F24/R44-F34/F18)
             misnamed_jpg = root / "scan.jpg"
             _write_pure_png(misnamed_jpg, 20, 20, (20, 20, 20), (20, 20, 20))
             b_mime = _EmptyCapBackend()
@@ -2433,6 +2466,66 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             mime_parts = [p for p in b_mime.seen_messages[0][1]["content"] if p.get("type") == "image_url"]
             self.assertEqual(len(mime_parts), 1)
             self.assertTrue(mime_parts[0]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+            # Non-image file named scan.png and valid PNG named scan.bin rejected in bare & text-only distilled modes with 0 backend calls (R44-F34/F18)
+            fake_png = root / "fake_scan.png"
+            fake_png.write_bytes(b"NOT_A_REAL_PNG_FILE_AT_ALL")
+            png_as_bin = root / "scan.bin"
+            _write_pure_png(png_as_bin, 20, 20, (20, 20, 20), (20, 20, 20))
+            for bad_img_mode in ("bare", "distilled"):
+                b_bad = _EmptyCapBackend()
+                with self.assertRaises(RuntimeError):
+                    run_trial(
+                        spec_txt,
+                        {"id": "bad_sig", "input": "x"},
+                        b_bad,
+                        "stub-model",
+                        mode=bad_img_mode,
+                        seed=1,
+                        temperature=0.0,
+                        max_tokens=32,
+                        max_attempts=1,
+                        think=False,
+                        skip_grade=True,
+                        override_images=(fake_png,),
+                    )
+                self.assertEqual(len(b_bad.seen_messages), 0)
+                b_bin = _EmptyCapBackend()
+                with self.assertRaises(RuntimeError):
+                    run_trial(
+                        spec_txt,
+                        {"id": "bad_bin", "input": "x"},
+                        b_bin,
+                        "stub-model",
+                        mode=bad_img_mode,
+                        seed=1,
+                        temperature=0.0,
+                        max_tokens=32,
+                        max_attempts=1,
+                        think=False,
+                        skip_grade=True,
+                        override_images=(png_as_bin,),
+                    )
+                self.assertEqual(len(b_bin.seen_messages), 0)
+
+            # 512x512 alternating 1px black/white stripes retain within-bin sharpness above 256px grid cap with exact Pillow vs stdlib parity (R44-F19)
+            stripe_png = root / "stripes512.png"
+            row_even = b"\x00" + (b"\x00\x00\x00\xff\xff\xff" * 256)
+            row_odd = b"\x00" + (b"\xff\xff\xff\x00\x00\x00" * 256)
+            stripe_raw = b"".join(row_even if (ry & 1) == 0 else row_odd for ry in range(512))
+            stripe_png.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 512, 512, 8, 2, 0, 0, 0))
+                + _mk_chunk(b"IDAT", zlib.compress(stripe_raw))
+                + _mk_chunk(b"IEND", b"")
+            )
+            st_pil = _extract_image_stats([stripe_png])
+            self.assertTrue(st_pil["all_images_valid"], st_pil)
+            self.assertGreater(st_pil["images"][0]["sharpness"], 200.0)
+            st_std = _pure_python_png_stats(stripe_png)
+            self.assertIsNotNone(st_std)
+            self.assertFalse(st_std[7])
+            self.assertEqual(st_pil["images"][0]["sharpness"], st_std[6])
 
             # Mutating source file after preprocess snapshot does not alter bytes sent to student (R43-F23)
             live_cap = root / "live_cap.png"
@@ -2522,6 +2615,25 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 got_disk = load_fast_catalog(cat_leg)
                 self.assertEqual(got_disk["stats"]["total_tasks"], 88)
                 m_disk.assert_called_once()
+            # Fresh catalog matching preprocess.py digest MUST still rebuild if a skill's ordered preprocessors changed with preserved mtime (R44-F17)
+            cur_sha_now = _cat_mod._current_builtin_preprocessor_sha256()
+            (pre_disk / "manifest.json").write_text(
+                json.dumps({"id": "pre_disk", "preprocessors": ["image_stats", "image_enhance"]}), encoding="utf-8"
+            )
+            leg_file.write_text(
+                json.dumps(
+                    {
+                        "builtin_preprocessor_sha256": cur_sha_now,
+                        "skills": [{"id": "pre_disk", "preprocessors": ["image_enhance", "image_stats"]}],
+                        "stats": {"total_tasks": 3},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 66}}) as m_ord:
+                got_ord = load_fast_catalog(cat_leg)
+                self.assertEqual(got_ord["stats"]["total_tasks"], 66)
+                m_ord.assert_called_once()
 
             # 11. Honesty audit exercises fact-free runtime on valid peer answers and catches crashes confined to baseline wrong answers (R43-F15)
             h_skill = root / "skills" / "nf_peer_crash"

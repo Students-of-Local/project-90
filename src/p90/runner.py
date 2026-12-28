@@ -135,14 +135,14 @@ _IMAGE_MIMES = {
 
 
 def _detect_image_mime(raw_bytes: bytes, path: Path) -> str:
-    """Derive outgoing image MIME from validated PNG/JPEG/WEBP magic bytes rather than trusting the filename suffix."""
+    """Derive outgoing image MIME strictly from validated PNG/JPEG/WEBP magic bytes; reject unrecognized signatures."""
     if raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
     if raw_bytes[:2] == b"\xff\xd8":
         return "image/jpeg"
     if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
         return "image/webp"
-    return _IMAGE_MIMES[path.suffix.lower()]
+    raise RuntimeError(f"Image {path.name!r} is not a permitted PNG, JPEG, or WEBP file.")
 
 
 def _build_user_message(
@@ -153,12 +153,12 @@ def _build_user_message(
     override_images: tuple[Path, ...] | None = None,
 ) -> dict[str, Any]:
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
+    from p90.preprocess import _validate_override_images
+
     images = case.get("images")
     audio = case.get("audio")
     if override_images is not None:
-        if len(override_images) > _MAX_CASE_IMAGES:
-            raise RuntimeError(f"Case has {len(override_images)} override images; max allowed is {_MAX_CASE_IMAGES}.")
-        img_paths = list(override_images)
+        img_paths = _validate_override_images(override_images)
     else:
         raw_imgs = images or ()
         if len(raw_imgs) > _MAX_CASE_IMAGES:

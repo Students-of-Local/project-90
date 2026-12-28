@@ -157,8 +157,16 @@ _UNIT_NUM_RE = re.compile(
 
 
 _CHAINED_SUB_PROSE_IN_RE = re.compile(
-    rf"{_HSPACE}in{_HSPACE}(?:[A-Z]{{2,}}\b|(?:total|cash|tax|fees?|net|gross|credit|debit|savings?|budget|refund|sales|revenue|profit|cost|value|all|full|part|advance|arrears|store|person|transit|effect)\b)",
-    re.ASCII,
+    rf"{_HSPACE}in{_HSPACE}(?:[A-Za-z]{{2,}}\b)",
+    re.I | re.ASCII,
+)
+_CHAINED_SUB_PROSE_WORDS = frozenset(
+    {
+        "usd", "eur", "gbp", "cad", "aud", "nzd", "hkd", "sgd", "mxn", "twd", "jpy", "chf", "inr",
+        "total", "cash", "tax", "fee", "fees", "net", "gross", "credit", "debit", "saving", "savings",
+        "budget", "refund", "sales", "revenue", "profit", "cost", "value", "all", "full", "part",
+        "advance", "arrears", "store", "person", "transit", "effect", "dollars", "euros", "pounds",
+    }
 )
 
 
@@ -166,8 +174,12 @@ def _followed_by_unit(text: str, pos: int, *, in_currency_chain: bool = False) -
     """O(1)-allocation anchored check for optional horizontal whitespace followed by a supported measurement unit or '%'."""
     if _TRAILING_UNIT_RE.match(text, pos) is None:
         return False
-    if in_currency_chain and _CHAINED_SUB_PROSE_IN_RE.match(text, pos) is not None:
-        return False
+    if in_currency_chain:
+        pm = _CHAINED_SUB_PROSE_IN_RE.match(text, pos)
+        if pm is not None:
+            after_in = pm.group(0).strip().split(None, 1)
+            if len(after_in) == 2 and after_in[1].lower() in _CHAINED_SUB_PROSE_WORDS:
+                return False
     return True
 
 
@@ -272,7 +284,9 @@ _PROSE_ASSIGN_CURRENCY_MATCH_RE = re.compile(
     rf"(?:[+\-\u2212]{_HSPACE})?{_CURRENCY_SYM}(?:[+\-\u2212]{_HSPACE})?(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z_%\$:]|,\d|\.\d)",
     re.I | re.ASCII,
 )
-_FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:#")
+_FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:#%")
+_PROSE_RATE_UNIT_RE = re.compile(r"[a-z]{1,12}(?![A-Za-z0-9_(\[!])", re.ASCII)
+_UPPER_FUNC_START_RE = re.compile(r"[A-Z][A-Z0-9_.]{0,31}\(", re.ASCII)
 _FORMULA_INTRO_WORDS = frozenset(
     {
         "enter", "type", "write", "put", "use", "formula", "formulas", "cell", "cells",
@@ -348,7 +362,7 @@ def _scan_formula_expr(
                 j = k
                 continue
             break
-        elif cj in _FORMULA_BODY_CHARS:
+        elif cj in _FORMULA_BODY_CHARS or cj.isalnum():
             last_nonspace = cj
             j += 1
         else:
@@ -407,8 +421,8 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
         force_formula = False
         rhs_start = i + 1
         if ch == "=":
-            # Distinguish prose currency assignments (`TOTAL=A$50`, `TOTAL =A$50 (tax)`, `TOTAL = A$50`)
-            # from formula continuations (`TOTAL=US$50+B1`, `TOTAL =A$50#`) and formula-intro prose (`In B4 enter =A$50`).
+            # Distinguish prose currency assignments (`TOTAL=A$50`, `TOTAL = US$50/month`, `TOTAL=US$100-42.50 in USD`)
+            # from spreadsheet formulas (`TOTAL=US$50+B1`, `TOTAL=B4+US$50`, `TOTAL=$1:$3`, `TOTAL =A$50#`, `In B4 enter =A$50`).
             p_prev = i - 1
             while p_prev >= 0 and text[p_prev] in _HSPACE_CHARS_SET:
                 p_prev -= 1
@@ -423,16 +437,43 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                     k_rhs += 1
                 cm = _PROSE_ASSIGN_CURRENCY_MATCH_RE.match(text, k_rhs)
                 if cm is not None:
-                    k_after = cm.end()
+                    money_end = cm.end()
+                    while (csub := _CHAINED_SUB_DECIMAL_RE.match(text, money_end)) is not None:
+                        if _followed_by_unit(text, csub.end(), in_currency_chain=True):
+                            break
+                        money_end = csub.end()
+                    k_after = money_end
                     while k_after < n and text[k_after] in _HSPACE_CHARS_SET:
                         k_after += 1
+                    is_formula_cont = False
+                    if k_after < n:
+                        op_ch = text[k_after]
+                        if op_ch in ("#", ":"):
+                            is_formula_cont = True
+                        elif op_ch == "%":
+                            k_pct = k_after + 1
+                            while k_pct < n and text[k_pct] in _HSPACE_CHARS_SET:
+                                k_pct += 1
+                            if k_pct < n and text[k_pct] in "+-*/^&<>":
+                                is_formula_cont = True
+                        elif op_ch in "+-*/^&<>":
+                            k_op = k_after + 1
+                            if op_ch in "<>" and k_op < n and text[k_op] in "=>":
+                                k_op += 1
+                            while k_op < n and text[k_op] in _HSPACE_CHARS_SET:
+                                k_op += 1
+                            if k_op < n:
+                                if op_ch == "/" and _PROSE_RATE_UNIT_RE.match(text, k_op) is not None:
+                                    is_formula_cont = False
+                                elif text[k_op] in "$('\"{@+-" or text[k_op].isalnum():
+                                    is_formula_cont = True
                     space_before_eq = i > 0 and text[i - 1] in _HSPACE_CHARS_SET
                     attached_after_eq = (
                         i + 1 < n
                         and text[i + 1] not in _HSPACE_CHARS_SET
                         and text[i + 1] not in ("\n", "\r")
                     )
-                    if k_after < n and text[k_after] in _FORMULA_CONTINUE_OPS:
+                    if is_formula_cont:
                         force_formula = True
                         rhs_start = k_rhs
                     elif space_before_eq and attached_after_eq and prev_word.lower() in _FORMULA_INTRO_WORDS:
@@ -440,8 +481,29 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                         rhs_start = i + 1
                     else:
                         prose_curr_spans.append((cm.start(), cm.end()))
-                        i = cm.end()
+                        i = money_end
                         continue
+                elif k_rhs < n and text[k_rhs] not in ("\n", "\r"):
+                    # Non-currency RHS after a label assignment: enter formula scanner when RHS is unmistakably spreadsheet syntax
+                    # (`TOTAL=B4+US$50`, `TOTAL = B4+US$50`, `TOTAL=$1:$3`, `TOTAL=SUM(...)`, `TOTAL=Sheet1!B4`, `TOTAL={1,2}+AAA$12`).
+                    is_sheet_rhs = (
+                        _ROW_RANGE_RE.match(text, k_rhs) is not None
+                        or _CELL_RANGE_RE.match(text, k_rhs) is not None
+                        or _SHEET_QUAL_RE.match(text, k_rhs) is not None
+                        or _UPPER_FUNC_START_RE.match(text, k_rhs) is not None
+                        or text[k_rhs] in ("{", "(", "@")
+                    )
+                    if not is_sheet_rhs:
+                        crm = _CELL_REF_RE.match(text, k_rhs)
+                        if crm is not None:
+                            k_cr = crm.end()
+                            while k_cr < n and text[k_cr] in _HSPACE_CHARS_SET:
+                                k_cr += 1
+                            if k_cr < n and text[k_cr] in _FORMULA_CONTINUE_OPS:
+                                is_sheet_rhs = True
+                    if is_sheet_rhs:
+                        force_formula = True
+                        rhs_start = k_rhs
 
         # Leading '=' starts a spreadsheet formula when forced by continuation/intro prose, or when not attached
         # to a preceding label (`TOTAL=`) and immediately followed by a non-whitespace formula token.
@@ -622,7 +684,7 @@ def _accept_cell_ref(
 
 
 _SHEET_QUAL_RE = re.compile(
-    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|(?<![A-Za-z0-9_.])([A-Za-z][A-Za-z0-9_.]{{0,24}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$?[1-9]))",
+    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|(?<![A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_.]{{0,30}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$?[1-9]))",
     re.ASCII,
 )
 _BARE_SHEET_RE = re.compile(r"\b(Sheet\d+|Tab\d+)\b", re.ASCII)
@@ -1119,6 +1181,8 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
 
     s_bins_10k = np.zeros((sh, sw), dtype=np.int64)
     s_cnts = np.zeros((sh, sw), dtype=np.int64)
+    s_min_10k = np.full((sh, sw), 2_550_001, dtype=np.int64)
+    s_max_10k = np.full((sh, sw), -1, dtype=np.int64)
     t_bins_10k = np.zeros((th, tw), dtype=np.int64)
     t_cnts = np.zeros((th, tw), dtype=np.int64)
 
@@ -1150,13 +1214,23 @@ def _numpy_image_stats_blocked(arr_u8: Any) -> tuple[int, int, int, int, float, 
         dark_n += int(np.count_nonzero(l10 < 100000))
         bright_n += int(np.count_nonzero(l10 > 2450000))
         s_cols = l64 if sw == w else np.add.reduceat(l64, sx_starts, axis=1)
+        s_min_cols = l64 if sw == w else np.minimum.reduceat(l64, sx_starts, axis=1)
+        s_max_cols = l64 if sw == w else np.maximum.reduceat(l64, sx_starts, axis=1)
         t_cols = l64 if tw == w else np.add.reduceat(l64, tx_starts, axis=1)
         np.add.at(s_bins_10k, blk_sy, s_cols)
         np.add.at(s_cnts, blk_sy, sx_widths)
+        np.minimum.at(s_min_10k, blk_sy, s_min_cols)
+        np.maximum.at(s_max_10k, blk_sy, s_max_cols)
         np.add.at(t_bins_10k, blk_ty, t_cols)
         np.add.at(t_cnts, blk_ty, tx_widths)
 
     sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k.tolist(), s_cnts.tolist())
+    within_bin_span_sum = int(np.sum(np.maximum(0, s_max_10k - s_min_10k), dtype=np.int64))
+    within_bin_denom = sh * sw * 10000
+    if within_bin_span_sum > 0:
+        sharpness = max(sharpness, round(within_bin_span_sum / within_bin_denom, 2))
+        if 5 * within_bin_span_sum >= 4 * within_bin_denom:
+            sharp_below = False
 
     var_num = max(0, total_px * sum_sq_10k - sum_luma_10k * sum_luma_10k)
     mean_luma = sum_luma_10k / (total_px * 10000.0)
@@ -1290,6 +1364,8 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     tw = min(w, _THUMB_GRID_SIZE)
     s_bins_10k = [[0] * sw for _ in range(sh)]
     s_cnts = [[0] * sw for _ in range(sh)]
+    s_min_10k = [[2_550_001] * sw for _ in range(sh)]
+    s_max_10k = [[-1] * sw for _ in range(sh)]
     t_bins_10k = [[0] * tw for _ in range(th)]
     t_cnts = [[0] * tw for _ in range(th)]
 
@@ -1344,8 +1420,11 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
                     line[i] = (line[i] + pr) & 0xFF
             prev = line
             dst_y = y0 + py * ystep
-            s_row = s_bins_10k[sy_map[dst_y]]
-            sc_row = s_cnts[sy_map[dst_y]]
+            sy_i = sy_map[dst_y]
+            s_row = s_bins_10k[sy_i]
+            sc_row = s_cnts[sy_i]
+            smin_row = s_min_10k[sy_i]
+            smax_row = s_max_10k[sy_i]
             t_row = t_bins_10k[ty_map[dst_y]]
             tc_row = t_cnts[ty_map[dst_y]]
             for px in range(pw):
@@ -1414,6 +1493,10 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
                     bright_n += 1
                 s_row[sc] += luma_10k
                 sc_row[sc] += 1
+                if luma_10k < smin_row[sc]:
+                    smin_row[sc] = luma_10k
+                if luma_10k > smax_row[sc]:
+                    smax_row[sc] = luma_10k
                 t_row[tc] += luma_10k
                 tc_row[tc] += 1
 
@@ -1424,6 +1507,19 @@ def _pure_python_png_stats(path: Path) -> tuple[int, int, int, int, float, float
     bright_clip = (bright_n / total_px) * 100.0
 
     sharpness, sharp_below = _exact_sharpness_from_int_grid(s_bins_10k, s_cnts)
+    within_bin_span_sum = 0
+    for r in range(sh):
+        rmin = s_min_10k[r]
+        rmax = s_max_10k[r]
+        for c in range(sw):
+            diff_b = rmax[c] - rmin[c]
+            if diff_b > 0:
+                within_bin_span_sum += diff_b
+    within_bin_denom = sh * sw * 10000
+    if within_bin_span_sum > 0:
+        sharpness = max(sharpness, round(within_bin_span_sum / within_bin_denom, 2))
+        if 5 * within_bin_span_sum >= 4 * within_bin_denom:
+            sharp_below = False
     return w, h, sum_luma_10k, var_num, mean_luma, std_luma, sharpness, sharp_below, dark_clip, bright_clip, (t_bins_10k, t_cnts)
 
 

@@ -1344,7 +1344,7 @@ def _audit_checker(
         seen.extend(_Seen(f"{label} ({probe})", case.get("input"), cand, r[2]) for (label, case, phase, probe, cand), r in zip(jobs, res) if phase == "runtime")
         return res
 
-    def _runtime_leaks(out: str, case: dict[str, Any], cand: str) -> tuple[bool, int]:
+    def _runtime_leaks(out: str, case: dict[str, Any], cand: str, *, include_facts: bool = True) -> tuple[bool, int]:
         """True when runtime output names this case's answer; returns (leaked, control probes run).
 
         Runtime sees only the case input and the candidate. A hit is confirmed against a control run
@@ -1356,7 +1356,7 @@ def _audit_checker(
             return False, 0
         ctl = _run_checker_probe(
             spec, "runtime", {"input": ""}, cand, True, executor,
-            facts={} if (has_pre and reads_input) else None,
+            facts={} if (include_facts and has_pre and reads_input) else None,
         )
         seen.append(_Seen("blank-input control", "", cand, ctl[2]))
         ctl_lines = invariant_lines | {ln.strip() for ln in ctl[2].splitlines() if ln.strip()}
@@ -1500,7 +1500,7 @@ def _audit_checker(
             if not _checker_outcome_ok(rel, label, "runtime", pname_nf, (nf_p, nf_ec, nf_out, nf_err), findings):
                 return probes_run, len(audited), mode
             if not nf_p:
-                leaked_nf, ctl_nf = _runtime_leaks(nf_out, case, cand)
+                leaked_nf, ctl_nf = _runtime_leaks(nf_out, case, cand, include_facts=False)
                 probes_run += ctl_nf
                 if leaked_nf:
                     findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({pname_nf}) named an expected answer on {label}", rel))

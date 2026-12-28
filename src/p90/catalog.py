@@ -1557,19 +1557,42 @@ def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
     return True
 
 
-def _repo_has_declared_preprocessors(base: Path) -> bool:
-    """Return True if any current skill manifest on disk declares preprocessors (or cannot be read)."""
+def _current_skill_preprocessors_map(base: Path) -> dict[str, list[str]] | None:
+    """Return skill_id -> ordered preprocessors list from current disk manifests, or None on read/parse error."""
     skills_dir = base / "skills"
     if not skills_dir.is_dir():
-        return False
+        return {}
+    out: dict[str, list[str]] = {}
     for mf in skills_dir.glob("*/manifest.json"):
         try:
             raw = json.loads(mf.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return True
-        if isinstance(raw, dict) and raw.get("preprocessors"):
-            return True
-    return False
+            return None
+        if isinstance(raw, dict):
+            pre = raw.get("preprocessors") or []
+            if pre:
+                out[mf.parent.name] = [str(x) for x in pre]
+    return out
+
+
+def _catalog_preprocessors_match_disk(base: Path, loaded_skills: list[Any]) -> bool:
+    """Verify every skill's ordered preprocessors in cached catalog match current disk manifests."""
+    disk_map = _current_skill_preprocessors_map(base)
+    if disk_map is None:
+        return False
+    cat_map: dict[str, list[str]] = {}
+    for s in loaded_skills:
+        if not isinstance(s, dict):
+            continue
+        sid = s.get("id")
+        if not isinstance(sid, str):
+            continue
+        pre = s.get("preprocessors")
+        if pre is None and isinstance(s.get("evidence"), dict):
+            pre = s["evidence"].get("preprocessors")
+        if pre:
+            cat_map[sid] = [str(x) for x in pre]
+    return cat_map == disk_map
 
 
 def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dict[str, Any]:
@@ -1598,9 +1621,10 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
                 preproc_ok = (
                     isinstance(cur_preproc_sha, str)
                     and len(cur_preproc_sha) == 64
+                    and _catalog_preprocessors_match_disk(base, loaded["skills"])
                     and (
                         rec_preproc_sha == cur_preproc_sha
-                        or (not has_preproc_key and not uses_preproc and not _repo_has_declared_preprocessors(base))
+                        or (not has_preproc_key and not uses_preproc)
                     )
                 )
                 if preproc_ok:
