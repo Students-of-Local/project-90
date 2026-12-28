@@ -134,6 +134,17 @@ _IMAGE_MIMES = {
 }
 
 
+def _detect_image_mime(raw_bytes: bytes, path: Path) -> str:
+    """Derive outgoing image MIME from validated PNG/JPEG/WEBP magic bytes rather than trusting the filename suffix."""
+    if raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if raw_bytes[:2] == b"\xff\xd8":
+        return "image/jpeg"
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    return _IMAGE_MIMES[path.suffix.lower()]
+
+
 def _build_user_message(
     spec: SkillSpec,
     case: dict[str, Any],
@@ -162,8 +173,9 @@ def _build_user_message(
     for idx, path in enumerate(img_paths, 1):
         if len(img_paths) > 1:
             parts.append({"type": "text", "text": f"Frame {idx}:"})
-        mime = _IMAGE_MIMES[path.suffix.lower()]
-        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        raw_bytes = path.read_bytes()
+        mime = _detect_image_mime(raw_bytes, path)
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     for rel in audio or ():
         path = resolve_eval_asset(spec.skill_dir, rel, "audio", SUPPORTED_AUDIO_SUFFIXES, require_exists=True)
@@ -228,7 +240,11 @@ def run_trial(
                     else input_text
                 )
                 decision_input = prompt_with_facts
-                effective_images = pre.enhanced_images if pre.enhanced_images else override_images
+                effective_images = (
+                    pre.enhanced_images
+                    if pre.enhanced_images
+                    else (pre.staged_images if pre.staged_images else override_images)
+                )
                 user_msg = _build_user_message(
                     spec,
                     case,

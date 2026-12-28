@@ -1557,6 +1557,21 @@ def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
     return True
 
 
+def _repo_has_declared_preprocessors(base: Path) -> bool:
+    """Return True if any current skill manifest on disk declares preprocessors (or cannot be read)."""
+    skills_dir = base / "skills"
+    if not skills_dir.is_dir():
+        return False
+    for mf in skills_dir.glob("*/manifest.json"):
+        try:
+            raw = json.loads(mf.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        if isinstance(raw, dict) and raw.get("preprocessors"):
+            return True
+    return False
+
+
 def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dict[str, Any]:
     """Load and hydrate site/catalog.json when fresh, falling back to build_catalog(root)."""
     base = root or repo_root()
@@ -1584,8 +1599,8 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
                     isinstance(cur_preproc_sha, str)
                     and len(cur_preproc_sha) == 64
                     and (
-                        (not has_preproc_key and not uses_preproc)
-                        or rec_preproc_sha == cur_preproc_sha
+                        rec_preproc_sha == cur_preproc_sha
+                        or (not has_preproc_key and not uses_preproc and not _repo_has_declared_preprocessors(base))
                     )
                 )
                 if preproc_ok:

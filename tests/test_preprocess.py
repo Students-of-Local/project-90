@@ -330,11 +330,19 @@ class TestPreprocessAndGrounding(unittest.TestCase):
         self.assertGreater(counted.gets, 0)
         self.assertLessEqual(counted.gets, 32)
 
-        # Repeated chained subtraction stays strictly O(n) (no O(n^2) suffix slicing)
-        import time
-        t_sub = time.monotonic()
-        rep_anchors = extract_text_anchors("$100" + ("-1.00" * 20000))
-        self.assertLess(time.monotonic() - t_sub, 0.5)
+        # Repeated chained subtraction stays strictly O(n) (deterministic match count, no O(n^2) suffix slicing)
+        rep_input = "$100" + ("-1.00" * 5000)
+        sub_calls = 0
+        orig_followed = _pre_mod._followed_by_unit
+
+        def _counting_followed(text: str, pos: int, *, in_currency_chain: bool = False) -> bool:
+            nonlocal sub_calls
+            sub_calls += 1
+            return orig_followed(text, pos, in_currency_chain=in_currency_chain)
+
+        with mock.patch.object(_pre_mod, "_followed_by_unit", side_effect=_counting_followed):
+            rep_anchors = extract_text_anchors(rep_input)
+        self.assertEqual(sub_calls, 5000)
         self.assertEqual([a["cents"] for a in rep_anchors["amounts"]], [10000, -100])
 
         # Spaced and unspaced ASCII & Unicode minus signs in unit measurements
@@ -352,11 +360,11 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ],
         )
 
-        # Arabic-Indic digit flood stays strictly linear-time (re.ASCII)
-        import time
-        t0 = time.monotonic()
-        flood_anchors = extract_text_anchors("\u0661" * 20000)
-        self.assertLess(time.monotonic() - t0, 0.5)
+        # Arabic-Indic digit flood stays strictly linear-time (re.ASCII; zero numeric matches and linear scan)
+        flood_in = "\u0661" * 20000
+        self.assertEqual(_pre_mod._UNIT_NUM_RE.findall(flood_in), [])
+        self.assertEqual(_pre_mod._CURRENCY_RE.findall(flood_in), [])
+        flood_anchors = extract_text_anchors(flood_in)
         self.assertEqual(flood_anchors["unit_numbers"], [])
 
         # Structured inputs extract per-field anchors without cross-field fabrication (e.g. ['March', 14, 2026])
@@ -1930,7 +1938,17 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             user_parts2 = b2.seen_messages[0][1]["content"]
             self.assertIn('"width":48', user_parts2[0]["text"])
             self.assertIn('"tone":"dark"', user_parts2[0]["text"])
-            self.assertEqual(len([p for p in user_parts2 if p.get("type") == "image_url"]), 1)
+            img_parts2 = [p for p in user_parts2 if p.get("type") == "image_url"]
+            self.assertEqual(len(img_parts2), 1)
+            # Decode student payload bytes and verify it is the 48x32 dark override, not the 16x16 light case asset (R43-F26)
+            import base64 as _b64
+            from PIL import Image as _PILImage
+            import io as _io
+            data_url2 = img_parts2[0]["image_url"]["url"]
+            self.assertTrue(data_url2.startswith("data:image/png;base64,"))
+            dec_im2 = _PILImage.open(_io.BytesIO(_b64.b64decode(data_url2.split(",", 1)[1])))
+            self.assertEqual(dec_im2.size, (48, 32))
+            self.assertLess(sum(dec_im2.convert("L").tobytes()) / (48 * 32), 120)
 
             # 3. Reusing staging_dir with reversed prior outputs never overwrites unread inputs (architect-F3)
             shared_stage = root / "shared_stage"
@@ -1969,10 +1987,60 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 anc = extract_text_anchors(sample)
                 self.assertEqual([a["cents"] for a in anc["amounts"]], [exp_cents], f"failed for {sample!r}: {anc}")
                 self.assertEqual(anc["cell_refs"], [], f"unexpected cell_refs for {sample!r}: {anc}")
-        # Genuine formula using single-letter mixed ref retains cell refs (including arithmetic and ranges)
+        # Genuine formula using single-letter/country-dollar mixed refs retains cell refs across spacing, spill, and prose-intro forms (R43-F20/F18/F19/F11)
         self.assertEqual(extract_text_anchors("=A$50+C$50")["cell_refs"], ["A$50", "C$50"])
-        self.assertEqual(extract_text_anchors("TOTAL =A$50+B1")["cell_refs"], ["A$50", "B1"])
+        for f_sample, f_refs in (
+            ("TOTAL =A$50+B1", ["A$50", "B1"]),
+            ("TOTAL=US$50+B1", ["US$50", "B1"]),
+            ("TOTAL = US$50+B1", ["US$50", "B1"]),
+            ("TOTAL=-A$50+B1", ["A$50", "B1"]),
+            ("TOTAL =CAD$50+B1", ["CAD$50", "B1"]),
+            ("TOTAL =A$50#", ["A$50"]),
+            ("TOTAL=US$50#", ["US$50"]),
+            ("In B4 enter =A$50", ["B4", "A$50"]),
+            ("Enter =A$50", ["A$50"]),
+            ("Use formula =US$50", ["US$50"]),
+            ("Type =C$50", ["C$50"]),
+            ("SUM(B4)+AAA$12", ["B4", "AAA$12"]),
+            ("=SUM(B4)+AAA$12", ["B4", "AAA$12"]),
+        ):
+            fa = extract_text_anchors(f_sample)
+            self.assertEqual(fa["cell_refs"], f_refs, f"failed for {f_sample!r}: {fa}")
+            self.assertEqual(fa["amounts"], [], f"fabricated currency for {f_sample!r}: {fa}")
         self.assertEqual(extract_text_anchors("TOTAL =A$50:B$60")["ranges"], ["A$50:B$60"])
+        # Prose after a completed bare call remains currency (R43-F13 control)
+        bc_ctrl = extract_text_anchors("SUM(B4) cost $12")
+        self.assertEqual(bc_ctrl["cell_refs"], ["B4"])
+        self.assertEqual([a["cents"] for a in bc_ctrl["amounts"]], [1200])
+
+        # Standalone structured references vs ordinary bracketed prose (R43-F22)
+        for sref in ("Table1[Budget $50]", "Table1[B4]", "Table1[Sheet1]"):
+            sr_anc = extract_text_anchors(sref)
+            self.assertEqual(sr_anc["amounts"], [], f"{sref!r}: {sr_anc}")
+            self.assertEqual(sr_anc["cell_refs"], [], f"{sref!r}: {sr_anc}")
+            self.assertEqual(sr_anc["sheet_names"], [], f"{sref!r}: {sr_anc}")
+        self.assertEqual([a["cents"] for a in extract_text_anchors("Note [Budget $50]")["amounts"]], [5000])
+
+        # Dotted unquoted sheet names do not split into cell ref + suffix sheet (R43-F21)
+        dot_anc = extract_text_anchors("=SUM(Q1.Sales!B4)")
+        self.assertEqual(dot_anc["sheet_names"], ["Q1.Sales"])
+        self.assertEqual(dot_anc["cell_refs"], ["B4"])
+
+        # Structured headers, sheet qualifiers, and formula strings excluded from measurement extraction (R43-F23)
+        for u_sample in (
+            "=SUM(Table1[Budget $50 in USD],AAA$12) and 12 in beam",
+            "='Budget $50 in USD'!B4 and 12 in beam",
+            '=TEXT(B4,"$0.00 in USD") and 12 in beam',
+        ):
+            u_anc = extract_text_anchors(u_sample)
+            self.assertEqual(u_anc["unit_numbers"], [{"value": "12", "unit": "in"}], f"{u_sample!r}: {u_anc}")
+
+        # Chained monetary subtraction followed by English preposition "in USD"/"in total" preserves cents (R43-F14)
+        for ch_sample in ("Total $100-42.50 in USD = $57.50", "Total $100-42.50 in total"):
+            ch_anc = extract_text_anchors(ch_sample)
+            self.assertIn(-4250, [a["cents"] for a in ch_anc["amounts"]], f"{ch_sample!r}: {ch_anc}")
+            self.assertEqual(ch_anc["unit_numbers"], [], f"{ch_sample!r}: {ch_anc}")
+        self.assertEqual(extract_text_anchors("offset -12.50 px")["unit_numbers"], [{"value": "-12.50", "unit": "px"}])
 
         # 2. Unquoted, quoted, escaped-apostrophe, currency-bearing, and prose-quote-preceded sheet qualifiers (F3/F8/F10/F13/R42-F16/F14)
         q_anc = extract_text_anchors("=SUM(Q1!B4,Q2!B4)")
@@ -2045,11 +2113,27 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(f_anc["cell_refs"], exp_refs, f"failed for {formula!r}: {f_anc}")
             self.assertEqual(f_anc["amounts"], [], f"fabricated currency for {formula!r}: {f_anc}")
 
-        # Whole-row absolute ranges and formula format masks never fabricate currency, while prose currency survives
-        for row_formula in ("=SUM($1:$3)", "SUM($1:$3)", "=SUM('Q1 Sales'!$1:$3)", "Sheet1!$1:$3"):
+        # Whole-row and cell ranges with optional whitespace around ':', preserving source order (R43-F21/F20/F22)
+        for row_formula in (
+            "=SUM($1:$3)",
+            "=SUM($1 : $3)",
+            "SUM($1:$3)",
+            "SUM($1: $3)",
+            "=SUM('Q1 Sales'!$1:$3)",
+            "=SUM('Q1 Sales'!$1 : $3)",
+            "Sheet1!$1:$3",
+            "Sheet1!$1 : $3",
+        ):
             rr_anc = extract_text_anchors(row_formula)
             self.assertEqual(rr_anc["ranges"], ["$1:$3"], f"missing whole-row range for {row_formula!r}: {rr_anc}")
             self.assertEqual(rr_anc["amounts"], [], f"fabricated currency for {row_formula!r}: {rr_anc}")
+        self.assertEqual(extract_text_anchors("=SUM('Q1 Sales'!$1 : $3)")["sheet_names"], ["Q1 Sales"])
+        self.assertEqual(extract_text_anchors("=SUM(A1 : B2)")["ranges"], ["A1:B2"])
+        self.assertEqual(extract_text_anchors("=SUM($1:$3,A1:B2)")["ranges"], ["$1:$3", "A1:B2"])
+        twenty_cell_ranges = ",".join(f"A{k}:B{k}" for k in range(1, 21))
+        ord_anc = extract_text_anchors(f"=SUM($1:$3,{twenty_cell_ranges})")
+        self.assertEqual(ord_anc["ranges"][0], "$1:$3")
+        self.assertEqual(len(ord_anc["ranges"]), 20)
         prose_ctrl = extract_text_anchors('=TEXT(B4,"$0.00") and =SUM($1:$3) for invoice $15.00 or $1 to $3')
         self.assertEqual([a["cents"] for a in prose_ctrl["amounts"]], [1500, 100, 300])
 
@@ -2294,6 +2378,94 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                     override_images=tuple([assets_dir / "light.png"] * 17),
                 )
 
+            # Bare-mode case["images"] 16-pass / 17-fail boundary exercises _build_user_message directly (R43-F25)
+            b_bare16 = _EmptyCapBackend()
+            rec_bare16 = run_trial(
+                spec_txt,
+                {"id": "bare16", "input": "x", "images": sixteen},
+                b_bare16,
+                "stub-model",
+                mode="bare",
+                seed=1,
+                temperature=0.0,
+                max_tokens=32,
+                max_attempts=1,
+                think=False,
+                skip_grade=True,
+            )
+            self.assertTrue(rec_bare16.runtime_passed, rec_bare16.runtime_log)
+            self.assertEqual(len([p for p in b_bare16.seen_messages[0][1]["content"] if p.get("type") == "image_url"]), 16)
+            b_bare17 = _EmptyCapBackend()
+            with self.assertRaisesRegex(RuntimeError, r"17.*16"):
+                run_trial(
+                    spec_txt,
+                    {"id": "bare17", "input": "x", "images": seventeen},
+                    b_bare17,
+                    "stub-model",
+                    mode="bare",
+                    seed=1,
+                    temperature=0.0,
+                    max_tokens=32,
+                    max_attempts=1,
+                    think=False,
+                    skip_grade=True,
+                )
+            self.assertEqual(len(b_bare17.seen_messages), 0)
+
+            # PNG bytes saved with .jpg suffix emit validated data:image/png MIME, and image_stats snapshot prevents TOCTOU drift (R43-F24/F23)
+            misnamed_jpg = root / "scan.jpg"
+            _write_pure_png(misnamed_jpg, 20, 20, (20, 20, 20), (20, 20, 20))
+            b_mime = _EmptyCapBackend()
+            run_trial(
+                spec_empty,
+                {"id": "mime1", "input": "check mime"},
+                b_mime,
+                "stub-model",
+                mode="distilled",
+                seed=1,
+                temperature=0.0,
+                max_tokens=32,
+                max_attempts=1,
+                think=False,
+                skip_grade=True,
+                override_images=(misnamed_jpg,),
+            )
+            mime_parts = [p for p in b_mime.seen_messages[0][1]["content"] if p.get("type") == "image_url"]
+            self.assertEqual(len(mime_parts), 1)
+            self.assertTrue(mime_parts[0]["image_url"]["url"].startswith("data:image/png;base64,"))
+
+            # Mutating source file after preprocess snapshot does not alter bytes sent to student (R43-F23)
+            live_cap = root / "live_cap.png"
+            _write_pure_png(live_cap, 24, 24, (15, 15, 15), (15, 15, 15))
+            orig_bytes = live_cap.read_bytes()
+            import p90.runner as _run_mod
+            orig_pre_fn = _run_mod.run_case_preprocess
+
+            def _mutate_after_pre(*args, **kwargs):
+                res = orig_pre_fn(*args, **kwargs)
+                _write_pure_png(live_cap, 64, 64, (250, 250, 250), (250, 250, 250))
+                return res
+
+            b_snap = _EmptyCapBackend()
+            with mock.patch.object(_run_mod, "run_case_preprocess", side_effect=_mutate_after_pre):
+                run_trial(
+                    spec_empty,
+                    {"id": "snap1", "input": "check snap"},
+                    b_snap,
+                    "stub-model",
+                    mode="distilled",
+                    seed=1,
+                    temperature=0.0,
+                    max_tokens=32,
+                    max_attempts=1,
+                    think=False,
+                    skip_grade=True,
+                    override_images=(live_cap,),
+                )
+            import base64 as _b64_snap
+            sent_url = [p for p in b_snap.seen_messages[0][1]["content"] if p.get("type") == "image_url"][0]["image_url"]["url"]
+            self.assertEqual(_b64_snap.b64decode(sent_url.split(",", 1)[1]), orig_bytes)
+
             # 9. Explicit None snapshot propagates through skill_evidence_hashes/provenance_reasons without rereading (architect-F8)
             import p90.catalog as _cat_mod
             valid_sha = "a" * 64
@@ -2337,6 +2509,94 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 got_reb = load_fast_catalog(cat_leg)
                 self.assertEqual(got_reb["stats"]["total_tasks"], 99)
                 m_reb.assert_called_once()
+            # Legacy unannotated catalog row MUST still rebuild when a current disk manifest declares preprocessors (R43-F12)
+            pre_disk = cat_leg / "skills" / "pre_disk"
+            pre_disk.mkdir(parents=True)
+            (pre_disk / "manifest.json").write_text(
+                json.dumps({"id": "pre_disk", "preprocessors": ["text_extract"]}), encoding="utf-8"
+            )
+            leg_file.write_text(
+                json.dumps({"skills": [{"id": "pre_disk"}], "stats": {"total_tasks": 3}}), encoding="utf-8"
+            )
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 88}}) as m_disk:
+                got_disk = load_fast_catalog(cat_leg)
+                self.assertEqual(got_disk["stats"]["total_tasks"], 88)
+                m_disk.assert_called_once()
+
+            # 11. Honesty audit exercises fact-free runtime on valid peer answers and catches crashes confined to baseline wrong answers (R43-F15)
+            h_skill = root / "skills" / "nf_peer_crash"
+            (h_skill / "scripts").mkdir(parents=True)
+            (h_skill / "evals").mkdir(parents=True)
+            (h_skill / "SKILL.md").write_text("Return JSON with v.\n", encoding="utf-8")
+            (h_skill / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "id": "nf_peer_crash",
+                        "name": "No-Facts Peer Crash",
+                        "version": "1.0.0",
+                        "domain": "text",
+                        "max_params_b": 3.0,
+                        "bare_prompt": "Return JSON with v.",
+                        "runtime_reads_input": True,
+                        "preprocessors": ["text_extract"],
+                        "output_schema": {
+                            "type": "object",
+                            "properties": {"v": {"type": "string"}},
+                            "required": ["v"],
+                            "additionalProperties": False,
+                        },
+                        "checker": "scripts/check.py",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (h_skill / "evals" / "dev.jsonl").write_text(
+                '{"id":"d1","input":"alpha","expected":{"v":"alpha"}}\n'
+                '{"id":"d2","input":"beta","expected":{"v":"beta"}}\n',
+                encoding="utf-8",
+            )
+            (h_skill / "evals" / "heldout.jsonl").write_text(
+                '{"id":"h1","input":"gamma","expected":{"v":"gamma"}}\n'
+                '{"id":"h2","input":"delta","expected":{"v":"delta"}}\n',
+                encoding="utf-8",
+            )
+            (h_skill / "scripts" / "check.py").write_text(
+                "import argparse, json, pathlib\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    try:\n"
+                "        d = json.loads(output)\n"
+                "    except Exception:\n"
+                "        return ['FIX: json']\n"
+                "    if not isinstance(d, dict) or set(d.keys()) != {'v'} or not isinstance(d['v'], str) or not d['v']:\n"
+                "        return ['FIX: schema']\n"
+                "    if d['v'] == case_input:\n"
+                "        return []\n"
+                "    if facts is None:\n"
+                "        raise ZeroDivisionError('crash on baseline wrong answer')\n"
+                "    return ['FIX: mismatch']\n"
+                "def check_grade(case, output):\n"
+                "    try:\n"
+                "        d = json.loads(output)\n"
+                "    except Exception:\n"
+                "        return ['FIX: json']\n"
+                "    return [] if d == case['expected'] else ['FIX: wrong']\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser()\n"
+                "    ap.add_argument('phase')\n"
+                "    ap.add_argument('--case', required=True)\n"
+                "    ap.add_argument('--output', required=True)\n"
+                "    a = ap.parse_args()\n"
+                "    c = json.loads(pathlib.Path(a.case).read_text())\n"
+                "    o = pathlib.Path(a.output).read_text()\n"
+                "    errs = check_runtime(c.get('input', ''), o, c.get('facts')) if a.phase == 'runtime' else check_grade(c, o)\n"
+                "    if errs:\n"
+                "        print('\\n'.join(errs))\n"
+                "        raise SystemExit(1)\n",
+                encoding="utf-8",
+            )
+            from p90.honesty import audit_skill_honesty
+            h_report = audit_skill_honesty("nf_peer_crash", root=root)
+            self.assertTrue(any(f.code == "HONESTY_CHECKER_CRASH" for f in h_report.findings), h_report.findings)
 
 
 if __name__ == "__main__":

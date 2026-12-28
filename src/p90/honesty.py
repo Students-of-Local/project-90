@@ -1487,6 +1487,24 @@ def _audit_checker(
 
     disc_res = _run_batch(disc_jobs)
     probes_run += len(disc_jobs)
+    if has_pre and reads_input:
+        # Also exercise baseline (fact-free) runtime on valid peer & counterexample outputs (architect-F15)
+        nf_disc_jobs = [
+            (label, case, "runtime", f"{pname}:no_facts", cand)
+            for (label, case, phase, pname, cand) in disc_jobs
+            if phase == "runtime"
+        ]
+        nf_disc_res = _run_batch(nf_disc_jobs, include_facts=False)
+        probes_run += len(nf_disc_jobs)
+        for (label, case, _phase, pname_nf, cand), (nf_p, nf_ec, nf_out, nf_err) in zip(nf_disc_jobs, nf_disc_res):
+            if not _checker_outcome_ok(rel, label, "runtime", pname_nf, (nf_p, nf_ec, nf_out, nf_err), findings):
+                return probes_run, len(audited), mode
+            if not nf_p:
+                leaked_nf, ctl_nf = _runtime_leaks(nf_out, case, cand)
+                probes_run += ctl_nf
+                if leaked_nf:
+                    findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({pname_nf}) named an expected answer on {label}", rel))
+                    return probes_run, len(audited), mode
     cursor = 0
     for label, case, kind, cands in disc_plan:
         rejected_any = False

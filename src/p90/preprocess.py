@@ -125,11 +125,11 @@ _DATE_RE = re.compile(
     re.I | re.ASCII,
 )
 _CELL_RANGE_RE = re.compile(
-    r"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}):(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?![A-Za-z0-9_]|\.\d)",
+    rf"(?<![A-Za-z0-9_$])(\$?[A-Za-z]{{1,3}}\$?[1-9]\d{{0,6}}){_HSPACE}:{_HSPACE}(\$?[A-Za-z]{{1,3}}\$?[1-9]\d{{0,6}})(?![A-Za-z0-9_]|\.\d)",
     re.ASCII,
 )
 _ROW_RANGE_RE = re.compile(
-    r"(?<![A-Za-z0-9_$:])(\$?[1-9]\d{0,6}):(\$?[1-9]\d{0,6})(?![A-Za-z0-9_:]|\.\d)",
+    rf"(?<![A-Za-z0-9_$:])(\$?[1-9]\d{{0,6}}){_HSPACE}:{_HSPACE}(\$?[1-9]\d{{0,6}})(?![A-Za-z0-9_:]|\.\d)",
     re.ASCII,
 )
 _CELL_REF_RE = re.compile(
@@ -156,16 +156,26 @@ _UNIT_NUM_RE = re.compile(
 )
 
 
-def _followed_by_unit(text: str, pos: int) -> bool:
+_CHAINED_SUB_PROSE_IN_RE = re.compile(
+    rf"{_HSPACE}in{_HSPACE}(?:[A-Z]{{2,}}\b|(?:total|cash|tax|fees?|net|gross|credit|debit|savings?|budget|refund|sales|revenue|profit|cost|value|all|full|part|advance|arrears|store|person|transit|effect)\b)",
+    re.ASCII,
+)
+
+
+def _followed_by_unit(text: str, pos: int, *, in_currency_chain: bool = False) -> bool:
     """O(1)-allocation anchored check for optional horizontal whitespace followed by a supported measurement unit or '%'."""
-    return _TRAILING_UNIT_RE.match(text, pos) is not None
+    if _TRAILING_UNIT_RE.match(text, pos) is None:
+        return False
+    if in_currency_chain and _CHAINED_SUB_PROSE_IN_RE.match(text, pos) is not None:
+        return False
+    return True
 
 
 def _is_valid_excel_col(col: str) -> bool:
     return len(col) <= 2 or (len(col) == 3 and col.upper() <= "XFD")
 
 
-_FORMULA_OP_CHARS = frozenset("+-*/^&<>=")
+_FORMULA_OP_CHARS = frozenset("+-*/^&<>=:")
 _FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,(){}+-*/^&<>='%#@")
 
 
@@ -262,7 +272,88 @@ _PROSE_ASSIGN_CURRENCY_MATCH_RE = re.compile(
     rf"(?:[+\-\u2212]{_HSPACE})?{_CURRENCY_SYM}(?:[+\-\u2212]{_HSPACE})?(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z_%\$:]|,\d|\.\d)",
     re.I | re.ASCII,
 )
-_FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:")
+_FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:#")
+_FORMULA_INTRO_WORDS = frozenset(
+    {
+        "enter", "type", "write", "put", "use", "formula", "formulas", "cell", "cells",
+        "try", "input", "insert", "paste", "copy", "see", "run", "with", "is", "was",
+        "are", "be", "to", "in", "at", "for", "of", "from", "like", "as", "returns",
+        "return", "gives", "give", "yields", "yield", "becomes", "become", "equals",
+        "equal", "sets", "set", "evaluate", "evaluates", "compute", "computes",
+        "calculate", "calculates",
+    }
+)
+
+
+def _scan_formula_expr(
+    text: str,
+    j: int,
+    n: int,
+    dquote_end: dict[int, int],
+    squote_end: dict[int, int],
+    bracket_end: dict[int, int],
+    local_strs: list[tuple[int, int]],
+    local_structs: list[tuple[int, int]],
+    *,
+    last_nonspace: str = "=",
+) -> int:
+    """Shared O(n) spreadsheet expression tail scanner used for explicit '=' formulas and bare-call continuations."""
+    depth = 0
+    brace_depth = 0
+    while j < n:
+        cj = text[j]
+        in_group = depth > 0 or brace_depth > 0
+        if cj in ("\n", "\r") or (cj == ";" and not in_group):
+            break
+        if cj in ('"', "'", "["):
+            nxt, tok_mark = _advance_formula_delim(
+                text, j, n, dquote_end, squote_end, bracket_end, local_strs, local_structs
+            )
+            if nxt is None:
+                break
+            last_nonspace = tok_mark
+            j = nxt
+        elif cj == "(":
+            depth += 1
+            last_nonspace = cj
+            j += 1
+        elif cj == ")":
+            if depth == 0:
+                break
+            depth -= 1
+            last_nonspace = cj
+            j += 1
+        elif cj == "{":
+            brace_depth += 1
+            last_nonspace = cj
+            j += 1
+        elif cj == "}":
+            if brace_depth == 0:
+                break
+            brace_depth -= 1
+            last_nonspace = cj
+            j += 1
+        elif cj == "," and not in_group:
+            break
+        elif cj == ";" and in_group:
+            last_nonspace = cj
+            j += 1
+        elif cj in _HSPACE_CHARS_SET:
+            k = j
+            while k < n and text[k] in _HSPACE_CHARS_SET:
+                k += 1
+            if k >= n or text[k] in ("\n", "\r") or (text[k] == ";" and not in_group):
+                break
+            if in_group or text[k] in _FORMULA_OP_CHARS or last_nonspace in _FORMULA_OP_CHARS or last_nonspace == ",":
+                j = k
+                continue
+            break
+        elif cj in _FORMULA_BODY_CHARS:
+            last_nonspace = cj
+            j += 1
+        else:
+            break
+    return j
 
 
 def _advance_formula_delim(
@@ -313,14 +404,20 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
             while cur_line_end < n and text[cur_line_end] not in ("\n", "\r"):
                 cur_line_end += 1
         ch = text[i]
+        force_formula = False
+        rhs_start = i + 1
         if ch == "=":
-            # First detect prose label currency assignments across all whitespace variants:
-            # `TOTAL=A$50`, `TOTAL =A$50`, `TOTAL = A$50`, `TOTAL =-CAD$50` (not followed by formula ops like `+B1`).
+            # Distinguish prose currency assignments (`TOTAL=A$50`, `TOTAL =A$50 (tax)`, `TOTAL = A$50`)
+            # from formula continuations (`TOTAL=US$50+B1`, `TOTAL =A$50#`) and formula-intro prose (`In B4 enter =A$50`).
             p_prev = i - 1
             while p_prev >= 0 and text[p_prev] in _HSPACE_CHARS_SET:
                 p_prev -= 1
             preceded_by_label = p_prev >= 0 and (text[p_prev].isalnum() or text[p_prev] == "_")
             if preceded_by_label:
+                w0 = p_prev
+                while w0 > 0 and (text[w0 - 1].isalnum() or text[w0 - 1] == "_"):
+                    w0 -= 1
+                prev_word = text[w0 : p_prev + 1]
                 k_rhs = i + 1
                 while k_rhs < n and text[k_rhs] in _HSPACE_CHARS_SET:
                     k_rhs += 1
@@ -329,86 +426,59 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                     k_after = cm.end()
                     while k_after < n and text[k_after] in _HSPACE_CHARS_SET:
                         k_after += 1
-                    if k_after >= n or text[k_after] not in _FORMULA_CONTINUE_OPS:
+                    space_before_eq = i > 0 and text[i - 1] in _HSPACE_CHARS_SET
+                    attached_after_eq = (
+                        i + 1 < n
+                        and text[i + 1] not in _HSPACE_CHARS_SET
+                        and text[i + 1] not in ("\n", "\r")
+                    )
+                    if k_after < n and text[k_after] in _FORMULA_CONTINUE_OPS:
+                        force_formula = True
+                        rhs_start = k_rhs
+                    elif space_before_eq and attached_after_eq and prev_word.lower() in _FORMULA_INTRO_WORDS:
+                        force_formula = True
+                        rhs_start = i + 1
+                    else:
                         prose_curr_spans.append((cm.start(), cm.end()))
                         i = cm.end()
                         continue
 
-        # Leading '=' starts a spreadsheet formula only when not attached to an identifier (`TOTAL=`)
-        # and immediately followed by a non-whitespace formula token (not prose `TOTAL = US$50`).
-        if (
+        # Leading '=' starts a spreadsheet formula when forced by continuation/intro prose, or when not attached
+        # to a preceding label (`TOTAL=`) and immediately followed by a non-whitespace formula token.
+        if force_formula or (
             ch == "="
             and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_"))
             and (i + 1 < n and text[i + 1] not in _HSPACE_CHARS_SET and text[i + 1] not in ("\n", "\r"))
         ):
             start = i
-            j = i + 1
-            depth = 0
-            brace_depth = 0
-            last_nonspace = "="
             local_strs: list[tuple[int, int]] = []
             local_structs: list[tuple[int, int]] = []
-            while j < n:
-                cj = text[j]
-                in_group = depth > 0 or brace_depth > 0
-                if cj in ("\n", "\r") or (cj == ";" and not in_group):
-                    break
-                if cj in ('"', "'", "["):
-                    nxt, tok_mark = _advance_formula_delim(
-                        text, j, n, dquote_end, squote_end, bracket_end, local_strs, local_structs
-                    )
-                    if nxt is None:
-                        break
-                    last_nonspace = tok_mark
-                    j = nxt
-                elif cj == "(":
-                    depth += 1
-                    last_nonspace = cj
-                    j += 1
-                elif cj == ")":
-                    if depth == 0:
-                        break
-                    depth -= 1
-                    last_nonspace = cj
-                    j += 1
-                elif cj == "{":
-                    brace_depth += 1
-                    last_nonspace = cj
-                    j += 1
-                elif cj == "}":
-                    if brace_depth == 0:
-                        break
-                    brace_depth -= 1
-                    last_nonspace = cj
-                    j += 1
-                elif cj == "," and not in_group:
-                    break
-                elif cj == ";" and in_group:
-                    last_nonspace = cj
-                    j += 1
-                elif cj in _HSPACE_CHARS_SET:
-                    k = j
-                    while k < n and text[k] in _HSPACE_CHARS_SET:
-                        k += 1
-                    if k >= n or text[k] in ("\n", "\r") or (text[k] == ";" and not in_group):
-                        break
-                    if in_group or text[k] in _FORMULA_OP_CHARS or last_nonspace in _FORMULA_OP_CHARS or last_nonspace == ",":
-                        j = k
-                        continue
-                    break
-                elif cj in _FORMULA_BODY_CHARS:
-                    last_nonspace = cj
-                    j += 1
-                else:
-                    break
+            j = _scan_formula_expr(
+                text,
+                rhs_start if force_formula else (i + 1),
+                n,
+                dquote_end,
+                squote_end,
+                bracket_end,
+                local_strs,
+                local_structs,
+                last_nonspace="=",
+            )
             if j > start + 1:
                 spans.append((start, j))
                 str_spans.extend(local_strs)
                 struct_spans.extend(local_structs)
             i = max(j, i + 1)
             continue
+        if ch == "[" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
+            # Standalone table-qualified structured reference like Table1[Budget $50] or Table1[Sheet1]
+            end_b = bracket_end.get(i)
+            if end_b is not None:
+                struct_spans.append((i, end_b))
+                i = end_b
+                continue
         if ch == "(" and i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
-            # Bare uppercase spreadsheet function call like SUM(A$1:B$12) or IFERROR(A1#,AAA$12)
+            # Bare uppercase spreadsheet function call like SUM(A$1:B$12) or SUM(B4)+AAA$12
             k = i - 1
             while k >= 0 and (text[k].isalnum() or text[k] in ("_", ".")):
                 k -= 1
@@ -451,6 +521,22 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                             inner_closed.append((fn_start, j + 1))
                     j += 1
                 if not open_stack:
+                    # Extend bare call across trailing formula arithmetic/spill operators (e.g. SUM(B4)+AAA$12)
+                    k_cont = j
+                    while k_cont < line_end and text[k_cont] in _HSPACE_CHARS_SET:
+                        k_cont += 1
+                    if k_cont < line_end and text[k_cont] in _FORMULA_CONTINUE_OPS:
+                        j = _scan_formula_expr(
+                            text,
+                            k_cont,
+                            n,
+                            dquote_end,
+                            squote_end,
+                            bracket_end,
+                            local_strs,
+                            local_structs,
+                            last_nonspace=")",
+                        )
                     spans.append((k + 1, j))
                     str_spans.extend(local_strs)
                     struct_spans.extend(local_structs)
@@ -536,7 +622,7 @@ def _accept_cell_ref(
 
 
 _SHEET_QUAL_RE = re.compile(
-    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|\b([A-Za-z][A-Za-z0-9_]{{0,24}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}:\$?[1-9]))",
+    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|(?<![A-Za-z0-9_.])([A-Za-z][A-Za-z0-9_.]{{0,24}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$?[1-9]))",
     re.ASCII,
 )
 _BARE_SHEET_RE = re.compile(r"\b(Sheet\d+|Tab\d+)\b", re.ASCII)
@@ -585,6 +671,7 @@ class PreprocessResult:
     facts: dict[str, Any] = field(default_factory=dict)
     prompt_block: str = ""
     enhanced_images: tuple[Path, ...] = ()
+    staged_images: tuple[Path, ...] = ()
     latency_ms: float = 0.0
 
 
@@ -1502,9 +1589,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
         + list(zip(prose_curr_idx._starts, prose_curr_idx._ends))
     )
 
-    ranges: list[str] = []
-    seen_ranges: set[str] = set()
-    range_spans: list[tuple[int, int]] = []
+    accepted_ranges: list[tuple[int, int, str]] = []
     for m in _CELL_RANGE_RE.finditer(input_text):
         left_tok, right_tok = m.group(1), m.group(2)
         if _accept_cell_ref(
@@ -1524,12 +1609,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
             exclude_idx=exclude_cell_idx,
             in_range_pair=True,
         ):
-            range_spans.append((m.start(), m.end()))
-            if len(ranges) < 20:
-                r = f"{left_tok}:{right_tok}"
-                if r not in seen_ranges:
-                    seen_ranges.add(r)
-                    ranges.append(r)
+            accepted_ranges.append((m.start(), m.end(), f"{left_tok}:{right_tok}"))
     for m in _ROW_RANGE_RE.finditer(input_text):
         ms, me = m.start(), m.end()
         if exclude_cell_idx.overlaps(ms, me):
@@ -1540,12 +1620,16 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
         l_row = int(m.group(1).lstrip("$"))
         r_row = int(m.group(2).lstrip("$"))
         if 1 <= l_row <= 1_048_576 and 1 <= r_row <= 1_048_576:
-            range_spans.append((ms, me))
-            if len(ranges) < 20:
-                r = f"{m.group(1)}:{m.group(2)}"
-                if r not in seen_ranges:
-                    seen_ranges.add(r)
-                    ranges.append(r)
+            accepted_ranges.append((ms, me, f"{m.group(1)}:{m.group(2)}"))
+    accepted_ranges.sort(key=lambda item: (item[0], item[1]))
+    ranges: list[str] = []
+    seen_ranges: set[str] = set()
+    range_spans: list[tuple[int, int]] = []
+    for rs, re_pos, r_str in accepted_ranges:
+        range_spans.append((rs, re_pos))
+        if len(ranges) < 20 and r_str not in seen_ranges:
+            seen_ranges.add(r_str)
+            ranges.append(r_str)
     range_idx = _SpanIndex(range_spans)
 
     cell_refs: list[str] = []
@@ -1619,7 +1703,7 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 amounts.append({"raw": key[0], "cents": cents})
         pos_sub = m.end()
         while (cm := _CHAINED_SUB_DECIMAL_RE.match(input_text, pos_sub)) is not None:
-            if _followed_by_unit(input_text, cm.end()):
+            if _followed_by_unit(input_text, cm.end(), in_currency_chain=True):
                 break
             c_digits = cm.group(2).replace(",", "")
             if len(c_digits) <= 15:
@@ -1646,11 +1730,18 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
                 dates.append(d)
     date_idx = _SpanIndex(date_spans)
 
-    # 4. Unit measurements (excluding spans overlapping monetary amounts, spreadsheet references, or dates)
+    # 4. Unit measurements (excluding monetary amounts, spreadsheet refs, sheet qualifiers, structured headers, formula strings, or dates)
     unit_nums: list[dict[str, Any]] = []
     for m in _UNIT_NUM_RE.finditer(input_text):
         ms, me = m.start(), m.end()
-        if currency_idx.overlaps(ms, me) or cell_ref_idx.overlaps(ms, me) or date_idx.overlaps(ms, me):
+        if (
+            currency_idx.overlaps(ms, me)
+            or cell_ref_idx.overlaps(ms, me)
+            or sheet_qual_idx.overlaps(ms, me)
+            or struct_ref_idx.overlaps(ms, me)
+            or formula_str_idx.overlaps(ms, me)
+            or date_idx.overlaps(ms, me)
+        ):
             continue
         if m.group(1) is not None:
             whole_u = m.group(2).replace(",", "")
@@ -1841,6 +1932,7 @@ def run_case_preprocess(
     facts: dict[str, Any] = {}
     enhanced_images: list[Path] = []
     uses_images = any(p in {"image_stats", "image_enhance"} for p in spec.preprocessors)
+    staged_images: list[Path] = []
     if uses_images:
         if override_images is not None:
             image_paths = _validate_override_images(override_images)
@@ -1848,11 +1940,30 @@ def run_case_preprocess(
             image_paths = _resolve_case_images(spec, case)
         else:
             image_paths = []
-        for p in image_paths:
-            _assert_image_bounds(p)
+        if image_paths and staging_dir is not None:
+            import tempfile
+
+            staging_dir.mkdir(parents=True, exist_ok=True)
+            snap_dir = Path(tempfile.mkdtemp(prefix="snap-", dir=str(staging_dir)))
+            for idx_s, src_p in enumerate(image_paths):
+                # Read bytes once into an immutable per-trial snapshot before validating bounds so
+                # image_stats, image_enhance, and message encoding always observe identical bytes.
+                raw_size = src_p.stat().st_size
+                if raw_size > _MAX_PNG_FILE_BYTES:
+                    raise RuntimeError(
+                        f"Image {src_p.name!r} exceeds {_MAX_PNG_FILE_BYTES} byte limit ({raw_size} bytes)."
+                    )
+                snap_p = snap_dir / f"src_{idx_s}{src_p.suffix.lower()}"
+                snap_p.write_bytes(src_p.read_bytes())
+                _assert_image_bounds(snap_p)
+                staged_images.append(snap_p)
+            active_images = list(staged_images)
+        else:
+            for p in image_paths:
+                _assert_image_bounds(p)
+            active_images = list(image_paths)
     else:
-        image_paths = []
-    active_images = list(image_paths)
+        active_images = []
     images_source = "original"
     raw_input = case.get("input", "")
 
@@ -1878,5 +1989,6 @@ def run_case_preprocess(
         facts=budgeted_facts,
         prompt_block=prompt_block,
         enhanced_images=tuple(enhanced_images),
+        staged_images=tuple(staged_images),
         latency_ms=latency_ms,
     )
