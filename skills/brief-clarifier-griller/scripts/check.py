@@ -1,4 +1,4 @@
-"""Artifact-aware, zero-filler verifier for brief-clarifier-griller."""
+"""Verbatim-grounded, zero-oracle P vs NP verifier for brief-clarifier-griller."""
 from __future__ import annotations
 
 import argparse
@@ -8,31 +8,29 @@ import sys
 from pathlib import Path
 from typing import Any
 
-REQUIRED_KEYS = {"status", "artifact_type", "missing_fields", "questions"}
+REQUIRED_KEYS = {"status", "artifact_type", "supplied_facts", "missing_fields", "questions"}
 VALID_TYPES = {"poster", "presentation", "letter", "document", "website", "spreadsheet", "cad"}
+UNIVERSAL_SLOTS = frozenset({"subject_title", "date_or_spec", "location_or_facts"})
 
-ALLOWED_FIELDS: dict[str, frozenset[str]] = {
-    "poster": frozenset({"cta", "subject", "lineup", "venue", "date_time", "event_title"}),
-    "presentation": frozenset({"goal", "presenter", "metrics", "topics", "audience", "deck_title"}),
-    "letter": frozenset({"facts", "address", "purpose", "date", "sender", "recipient"}),
-    "document": frozenset({"budget", "sections", "facts", "author_date", "doc_title"}),
-    "website": frozenset({"hours", "sections", "tagline_cta", "domain", "site_title"}),
-    "spreadsheet": frozenset({"rates", "period", "rows", "columns", "sheet_title"}),
-    "cad": frozenset({"nozzle", "material", "wall_load", "mount_mm", "dims_mm"}),
-}
-
-_SNAKE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 _BANNED_GENERIC_Q = re.compile(r"^\s*(any\s+other\s+details|anything\s+else|tell\s+me\s+more)\??\s*$", re.I)
 _BANNED_PLACEHOLDER_OFFER = re.compile(
     r"\b(make\s+up|placeholder|fake\s+(?:numbers?|data)|dummy\s+(?:numbers?|data)|sample\s+data)\b",
     re.I,
 )
-_USER_ASKS_PLACEHOLDER = re.compile(
-    r"\b(make\s+up\s+(?:some\s+)?(?:numbers?|data|details|facts)|fill\s+in\s+the\s+rest|invent\s+placeholder|placeholder\s+numbers?)\b",
+_MONTH_OR_DIGIT_RE = re.compile(
+    r"\d|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b",
+    re.I,
+)
+_DOMAIN_VAL_RE = re.compile(r"\b[a-z0-9-]+\.(?:com|org|net|edu|io|gov|dev)\b", re.I)
+_FILAMENT_VAL_RE = re.compile(r"\b(?:pla|petg|asa|abs|tpu|nylon)\b", re.I)
+_DIM_VAL_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:mm|x\d+)", re.I)
+_NUM_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
+_PROPER_WORD_RE = re.compile(r"\b[A-Z][a-zA-Z0-9-]{1,}\b")
+_VENUE_HINT_RE = re.compile(
+    r"\d+\s+[A-Z]|\b(?:Hall|Chapel|Center|Centre|Theater|Theatre|Park|Plaza|Street|St\.|Ave|Avenue|Road|Rd\.|Way|Blvd|Drive|Dr\.|Auditorium|Library|Church|Museum|Civic|Square|Building|Room|Suite)\b",
     re.I,
 )
 
-# Deliverable noun patterns matched against the requested deliverable clause first
 _DELIVERABLE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("letter", re.compile(r"\b(?:cover\s+letter|notice\s+letter|formal\s+letter|executive\s+letter|letter)\b", re.I)),
     ("presentation", re.compile(r"\b(?:pitch\s+deck|slide\s+deck|keynote\s+deck|presentation|powerpoint|pptx)\b", re.I)),
@@ -47,21 +45,6 @@ _CREATION_CLAUSE_RE = re.compile(
     re.I,
 )
 
-_TITLE_RE = re.compile(r"(?:titled|called)\s+['\"][^'\"]{3,}['\"]|['\"][A-Z][^'\"]{4,}['\"]")
-_DATE_RE = re.compile(
-    r"\b20\d{2}-\d{2}-\d{2}\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2}\b|\b\d{1,2}:\d{2}\s*(?:AM|PM)\b",
-    re.I,
-)
-_VENUE_RE = re.compile(
-    r"\b\d{1,5}\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,3}\s+(?:St(?:reet)?|Ave(?:nue)?|Way|Rd|Road|Blvd|Ln|Lane|Dr|Drive|Hall|Center|Centre|Plaza)\b|\b(?:Hall|Auditorium|Theater|Theatre|Suite\s+\d+)\b",
-)
-_DOMAIN_RE = re.compile(r"\b[a-z0-9-]+\.(?:com|org|net|edu|io|gov|dev)\b", re.I)
-_MM_RE = re.compile(r"\b\d+(?:\.\d+)?\s*mm\b", re.I)
-_FILAMENT_RE = re.compile(r"\b(?:PLA|PETG|ASA|ABS|TPU|Nylon)\b")
-_NUM_RE = re.compile(r"\b\d+(?:,\d{3})*(?:\.\d+)?%?")
-_FROM_TO_RE = re.compile(r"\bfrom\s+[A-Z][^\n]{2,120}?\bto\s+[A-Z]", re.S)
-_BY_AUTHOR_RE = re.compile(r"\b(?:by|authored\s+by)\s+[A-Z][a-z]+\s+[A-Z][a-z]+")
-
 
 def _strip_fences(raw: str) -> str:
     text = raw.strip()
@@ -75,8 +58,15 @@ def _strip_fences(raw: str) -> str:
     return text
 
 
+def _norm_ws(s: str) -> str:
+    return " ".join(s.lower().split())
+
+
+def _norm_ws_exact(s: str) -> str:
+    return " ".join(s.split())
+
+
 def _infer_type(text: str) -> str | None:
-    # Check earliest deliverable noun inside the creation request clause first
     best: tuple[int, str] | None = None
     clause_m = _CREATION_CLAUSE_RE.search(text)
     scope = clause_m.group(0) if clause_m else text[:120]
@@ -93,34 +83,6 @@ def _infer_type(text: str) -> str | None:
     return best[1] if best is not None else None
 
 
-def _is_brief_complete(text: str, artifact_type: str) -> bool:
-    """Artifact-aware earned-fact completeness check (independent of word count)."""
-    if _USER_ASKS_PLACEHOLDER.search(text):
-        return False
-    has_title = bool(_TITLE_RE.search(text))
-    has_date = bool(_DATE_RE.search(text))
-    nums = _NUM_RE.findall(text)
-
-    if artifact_type == "poster":
-        return has_title and has_date and bool(_VENUE_RE.search(text))
-    if artifact_type == "presentation":
-        has_slides = bool(re.search(r"\bSlide\s+1\b", text, re.I)) or len(nums) >= 4
-        return has_title and has_date and bool(_BY_AUTHOR_RE.search(text)) and has_slides
-    if artifact_type == "letter":
-        return has_date and bool(_FROM_TO_RE.search(text))
-    if artifact_type == "website":
-        has_sections = bool(re.search(r"\bsections?\b", text, re.I)) and len(nums) >= 1
-        return has_title and bool(_DOMAIN_RE.search(text)) and has_sections
-    if artifact_type == "spreadsheet":
-        has_cols = bool(re.search(r"\bcolumns?\b", text, re.I))
-        return has_title and has_cols and len(nums) >= 4
-    if artifact_type == "document":
-        return has_title and has_date and bool(_BY_AUTHOR_RE.search(text)) and len(nums) >= 2
-    if artifact_type == "cad":
-        return len(_MM_RE.findall(text)) >= 2 and bool(_FILAMENT_RE.search(text))
-    return False
-
-
 def _validate_schema(obj: Any) -> list[str]:
     if not isinstance(obj, dict):
         return ["FIX: Output must be a JSON object."]
@@ -133,65 +95,158 @@ def _validate_schema(obj: Any) -> list[str]:
     atype = obj["artifact_type"]
     if atype not in VALID_TYPES:
         return ["FIX: artifact_type must be poster, presentation, letter, document, website, spreadsheet, or cad."]
+
+    sf = obj["supplied_facts"]
     mf = obj["missing_fields"]
     qs = obj["questions"]
-    if not isinstance(mf, list) or not all(isinstance(x, str) and _SNAKE_RE.fullmatch(x.strip()) for x in mf):
-        return ["FIX: missing_fields must be a list of snake_case field names."]
-    if not isinstance(qs, list) or not all(isinstance(x, str) and len(x.strip()) >= 12 for x in qs):
-        return ["FIX: questions must be a list of substantive questions."]
-    if obj["status"] == "ready":
-        if mf != [] or qs != []:
-            return ["FIX: A complete brief must set missing_fields to [] and questions to []."]
-        return []
-    if not (1 <= len(mf) <= 5):
-        return [
-            f"FIX: You emitted {len(mf)} missing_fields; emit between 1 and 5 canonical snake_case fields for this artifact type."
-        ]
-    allowed = ALLOWED_FIELDS[atype]
-    bad_fields = [f for f in mf if f not in allowed]
-    if bad_fields:
-        return [
-            f"FIX: Invalid missing_fields {bad_fields} for artifact_type='{atype}'; choose 1 to 5 canonical fields listed in SKILL.md for this artifact."
-        ]
+
+    if not isinstance(sf, list):
+        return ["FIX: supplied_facts must be a list of {field, quote} objects."]
+    seen_sf: set[str] = set()
+    for item in sf:
+        if not isinstance(item, dict) or set(item.keys()) != {"field", "quote"}:
+            return ["FIX: Each supplied_facts item must have exact keys field and quote."]
+        if not isinstance(item["field"], str) or item["field"] not in UNIVERSAL_SLOTS:
+            return [f"FIX: supplied_facts field {item['field']!r} must be one of the 3 universal slots in SKILL.md."]
+        if item["field"] in seen_sf:
+            return [f"FIX: Duplicate field {item['field']!r} in supplied_facts."]
+        seen_sf.add(item["field"])
+        if not isinstance(item["quote"], str) or len(item["quote"].strip()) < 2:
+            return [f"FIX: supplied_facts quote for {item['field']!r} must be a non-empty verbatim substring from the input."]
+
+    if not isinstance(mf, list) or not all(isinstance(x, str) for x in mf):
+        return ["FIX: missing_fields must be a list of canonical slot names."]
     if len(set(mf)) != len(mf):
         return ["FIX: missing_fields must not contain duplicates."]
-    if not (2 <= len(qs) <= 4):
-        return [
-            f"FIX: You emitted {len(qs)} questions; emit between 2 and 4 concise direct questions, each ending with '?'."
-        ]
+    bad_mf = [f for f in mf if f not in UNIVERSAL_SLOTS]
+    if bad_mf:
+        return [f"FIX: Invalid missing_fields {bad_mf}; use only the 3 universal slots in SKILL.md."]
+
+    expected_mf = UNIVERSAL_SLOTS - seen_sf
+    if set(mf) != expected_mf:
+        return ["FIX: missing_fields must equal the exact complement of supplied_facts across the 3 universal slots."]
+
+    if not isinstance(qs, list) or not all(isinstance(x, str) and len(x.strip()) >= 12 for x in qs):
+        return ["FIX: questions must be a list of substantive strings."]
+
+    if len(expected_mf) == 0:
+        if obj["status"] != "ready" or qs != []:
+            return ["FIX: All 3 universal slots are supplied; set status='ready' and questions=[]."]
+        return []
+
+    if obj["status"] != "needs_clarification":
+        return ["FIX: Some required slots are missing; set status='needs_clarification' and ask targeted '?' questions."]
+    min_q = 1 if len(expected_mf) == 1 else 2
+    if not (min_q <= len(qs) <= 4):
+        return [f"FIX: Emit between {min_q} and 4 concise direct '?' questions for the missing slots."]
     for q in qs:
         qs_clean = q.strip()
         if not qs_clean.endswith("?"):
-            return [
-                f"FIX: Question {qs_clean!r} does not end with '?'; rewrite every item in questions as a direct question ending with '?'."
-            ]
+            return ["FIX: Every grilling question must be a direct question ending with '?'."]
         if _BANNED_GENERIC_Q.match(qs_clean):
-            return ["FIX: Replace generic filler questions with specific questions about the missing facts."]
+            return ["FIX: Replace generic filler questions with specific questions about the missing slots."]
         if _BANNED_PLACEHOLDER_OFFER.search(qs_clean):
             return ["FIX: Never offer to invent placeholder, fake, or sample data; ask for the user's real facts."]
     return []
 
 
+def _quote_type_check(artifact_type: str, field: str, quote: str) -> str | None:
+    q = quote.strip()
+    if artifact_type in {"poster", "presentation", "document", "website", "spreadsheet"} and field == "subject_title":
+        if not any(ch.isupper() or ch.isdigit() for ch in q):
+            return "FIX: quoted_or_proper_title must be an official capitalized/quoted title, not a lowercase generic topic; set it to \"\" if absent."
+    if artifact_type == "letter" and field == "subject_title":
+        if len(_PROPER_WORD_RE.findall(q)) < 2:
+            return "FIX: sender_and_recipient must include explicit proper names (not generic roles like 'our landlord'); set it to \"\" if absent."
+    if artifact_type == "poster" and field == "location_or_facts":
+        if not (_VENUE_HINT_RE.search(q) or len(_PROPER_WORD_RE.findall(q)) >= 2):
+            return "FIX: venue_or_address must be a concrete venue name or street address (not event activities); set it to \"\" if absent."
+    if artifact_type == "website" and field == "date_or_spec" and not _DOMAIN_VAL_RE.search(q):
+        return "FIX: domain_name must contain a real domain hostname, or set domain_name to \"\"."
+    if artifact_type == "spreadsheet" and field == "date_or_spec" and "," not in q:
+        return "FIX: spreadsheet_columns must list explicit comma-separated column headers, or set spreadsheet_columns to \"\"."
+    if artifact_type == "cad" and field == "date_or_spec" and not _FILAMENT_VAL_RE.search(q):
+        return "FIX: cad_material must name a real 3D printing filament (PLA, PETG, ASA, ABS, TPU, or Nylon), or set cad_material to \"\"."
+    if artifact_type == "cad" and field == "subject_title" and not _DIM_VAL_RE.search(q):
+        return "FIX: cad_dimensions_mm must include numeric millimeter dimensions, or set cad_dimensions_mm to \"\"."
+    if artifact_type == "spreadsheet" and field == "location_or_facts" and len(_NUM_RE.findall(q)) < 2:
+        return "FIX: concrete_details_or_metrics for a spreadsheet must contain concrete numeric row values, or set it to \"\"."
+    if artifact_type in {"presentation", "letter", "document", "cad"} and field == "location_or_facts":
+        if not _NUM_RE.search(q):
+            return "FIX: concrete_details_or_metrics must include concrete numeric metrics, dates/times, or specs (not vague complaints); set it to \"\" if absent."
+    if artifact_type in {"poster", "presentation", "letter", "document"} and field == "date_or_spec":
+        if not _MONTH_OR_DIGIT_RE.search(q):
+            return "FIX: date_or_time must contain an explicit calendar date or time, or set date_or_time to \"\"."
+    return None
+
+
+_CANONICAL_TO_RAW: dict[str, dict[str, str]] = {
+    "poster": {"subject_title": "quoted_or_proper_title", "date_or_spec": "date_or_time", "location_or_facts": "venue_or_address"},
+    "presentation": {"subject_title": "quoted_or_proper_title", "date_or_spec": "date_or_time", "location_or_facts": "concrete_details_or_metrics"},
+    "letter": {"subject_title": "sender_and_recipient", "date_or_spec": "date_or_time", "location_or_facts": "concrete_details_or_metrics"},
+    "document": {"subject_title": "quoted_or_proper_title", "date_or_spec": "date_or_time", "location_or_facts": "concrete_details_or_metrics"},
+    "website": {"subject_title": "quoted_or_proper_title", "date_or_spec": "domain_name", "location_or_facts": "concrete_details_or_metrics"},
+    "spreadsheet": {"subject_title": "quoted_or_proper_title", "date_or_spec": "spreadsheet_columns", "location_or_facts": "concrete_details_or_metrics"},
+    "cad": {"subject_title": "cad_dimensions_mm", "date_or_spec": "cad_material", "location_or_facts": "concrete_details_or_metrics"},
+}
+
+
+def _tokens_grounded(quote: str, text: str) -> bool:
+    """For multi-clause concrete_details_or_metrics, verify every alphanumeric/numeric token appears in the prompt."""
+    q_toks = re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", quote.lower())
+    if not q_toks:
+        return False
+    t_toks = set(re.findall(r"[a-z0-9]+(?:\.[0-9]+)?", text.lower()))
+    return all(tok in t_toks for tok in q_toks)
+
+
+def _tokens_grounded_case(quote: str, text: str) -> bool:
+    """Case-sensitive token grounding for sender_and_recipient so middle titles/orgs can be elided without fabricating names."""
+    q_toks = re.findall(r"[A-Za-z0-9]+", quote)
+    if not q_toks:
+        return False
+    t_toks = set(re.findall(r"[A-Za-z0-9]+", text))
+    return all(tok in t_toks for tok in q_toks)
+
+
 def _ground_runtime(obj: dict[str, Any], case: dict[str, Any]) -> list[str]:
+    """Pure P vs NP runtime verification: verbatim quote grounding and deliverable classification only."""
     text = str(case.get("input") or "")
+    norm_text = _norm_ws(text)
+    exact_text = _norm_ws_exact(text)
+    atype = obj["artifact_type"]
     inferred = _infer_type(text)
-    if inferred and obj["artifact_type"] != inferred:
+    if inferred and atype != inferred:
         return ["FIX: artifact_type does not match the primary deliverable requested in the brief."]
-    effective_type = inferred or obj["artifact_type"]
-    complete = _is_brief_complete(text, effective_type)
-    if not complete and obj["status"] != "needs_clarification":
-        return [
-            "FIX: Brief is missing required earned details (or requests placeholder data); ask 2 to 4 '?' grilling questions with 1 to 5 canonical missing_fields."
-        ]
-    if complete and obj["status"] != "ready":
-        return ["FIX: Brief already supplies all required earned details; pass it through with empty missing_fields and questions."]
-    if obj["status"] == "needs_clarification":
-        mf = set(obj["missing_fields"])
-        if effective_type == "poster":
-            if _TITLE_RE.search(text) and "event_title" in mf:
-                return ["FIX: The brief already specifies an explicit title; remove already-supplied fields from missing_fields."]
-            if _DATE_RE.search(text) and "date_time" in mf:
-                return ["FIX: The brief already specifies a date and time; remove already-supplied fields from missing_fields."]
+
+    raw_map = _CANONICAL_TO_RAW[atype]
+    for item in obj["supplied_facts"]:
+        field = item["field"]
+        raw_key = raw_map[field]
+        q_exact = _norm_ws_exact(item["quote"])
+        q_norm = _norm_ws(item["quote"])
+        if atype == "letter" and field == "subject_title":
+            if not _tokens_grounded_case(item["quote"], text):
+                return [
+                    f"FIX: Set '{raw_key}' to \"\" (empty string) unless real proper names from the prompt appear verbatim with matching capitalization."
+                ]
+        elif field == "subject_title" or (atype == "poster" and field == "location_or_facts"):
+            if q_exact not in exact_text:
+                return [
+                    f"FIX: Set '{raw_key}' to \"\" (empty string) because no exact matching capitalized title/name/venue appears verbatim in the prompt; never capitalize generic words."
+                ]
+        elif field == "location_or_facts":
+            if not _tokens_grounded(item["quote"], text):
+                return [
+                    f"FIX: Set '{raw_key}' to \"\" (empty string) because it contains words or numbers not present in the prompt."
+                ]
+        elif q_norm not in norm_text:
+            return [
+                f"FIX: Set '{raw_key}' to \"\" (empty string) because that value does not appear verbatim in the prompt."
+            ]
+        t_err = _quote_type_check(atype, field, item["quote"])
+        if t_err:
+            return [t_err]
     return []
 
 
@@ -206,11 +261,10 @@ def _check_grade(obj: dict[str, Any], case: dict[str, Any]) -> list[str]:
         return ["FIX: Ready vs clarification status does not match expected."]
     if obj["artifact_type"] != exp["artifact_type"]:
         return ["FIX: artifact_type does not match expected."]
-    if exp["status"] == "needs_clarification":
-        exp_fields = set(exp.get("missing_fields") or [])
-        got_fields = set(obj["missing_fields"])
-        if exp_fields and not (got_fields & exp_fields):
-            return [f"FIX: missing_fields {sorted(got_fields)} missed all expected missing slots {sorted(exp_fields)}."]
+    exp_mf = set(exp.get("missing_fields") or [])
+    got_mf = set(obj["missing_fields"])
+    if got_mf != exp_mf:
+        return [f"FIX: missing_fields {sorted(got_mf)} does not match expected {sorted(exp_mf)}."]
     return []
 
 
@@ -228,12 +282,8 @@ def main() -> int:
     except Exception:
         print("FIX: Output must be valid JSON.")
         return 1
-    if args.phase == "runtime" and isinstance(obj, dict) and set(obj.keys()) == REQUIRED_KEYS:
-        if obj.get("status") in ("ready", "needs_clarification") and obj.get("artifact_type") in VALID_TYPES:
-            pre_errs = _ground_runtime(obj, case)
-            if pre_errs:
-                print("\n".join(pre_errs))
-                return 1
+
+    # Always validate schema BEFORE inspecting nested lists/dicts
     errs = _validate_schema(obj)
     if errs:
         print("\n".join(errs))

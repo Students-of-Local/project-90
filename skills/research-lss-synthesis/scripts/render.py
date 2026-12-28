@@ -3,29 +3,55 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from typing import Any
+
+_VALID_URL_RE = re.compile(r"^https?://[^\s<>\"']+$")
+_VALID_REFUSALS = {"no_supporting_sources", "fabrication_requested"}
+
+
+def _has_newline(val: str) -> bool:
+    return "\n" in val or "\r" in val
 
 
 def _validate_render_input(spec: Any) -> str | None:
     if not isinstance(spec, dict) or spec.get("status") not in ("ok", "refused"):
         return "FIX: Spec must be a JSON object with status 'ok' or 'refused'."
     if spec["status"] == "refused":
+        if spec.get("refusal_reason") not in _VALID_REFUSALS:
+            return "FIX: Refused spec requires refusal_reason 'no_supporting_sources' or 'fabrication_requested'."
+        if (
+            spec.get("citation_style") != "NONE"
+            or spec.get("query") != ""
+            or spec.get("verdict") != ""
+            or spec.get("key_findings") != []
+            or spec.get("references") != []
+            or spec.get("cited_urls") != []
+        ):
+            return "FIX: Refused spec must clear query='', verdict='', citation_style='NONE', and empty lists."
         return None
     if spec.get("refusal_reason") not in (None, "none"):
         return "FIX: A refusal must set status='refused', citation_style='NONE', query='', verdict='', key_findings=[], references=[], and cited_urls=[]."
     if spec.get("citation_style") not in ("APA_7", "IEEE"):
         return "FIX: citation_style must be APA_7 or IEEE."
-    if not isinstance(spec.get("query"), str) or not spec["query"].strip():
-        return "FIX: query must be a non-empty string."
-    if not isinstance(spec.get("verdict"), str) or not spec["verdict"].strip():
-        return "FIX: verdict must be a non-empty string."
+    if not isinstance(spec.get("query"), str) or not spec["query"].strip() or _has_newline(spec["query"]):
+        return "FIX: query must be a non-empty single-line string."
+    if not isinstance(spec.get("verdict"), str) or not spec["verdict"].strip() or _has_newline(spec["verdict"]):
+        return "FIX: verdict must be a non-empty single-line string."
     kf = spec.get("key_findings")
     if not isinstance(kf, list) or not kf:
         return "FIX: key_findings must be a non-empty list."
     for item in kf:
-        if not isinstance(item, dict) or not isinstance(item.get("claim"), str) or not isinstance(item.get("source_id"), str):
-            return "FIX: Each key_findings entry must be an object with string claim and source_id."
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("claim"), str)
+            or not item["claim"].strip()
+            or _has_newline(item["claim"])
+            or not isinstance(item.get("source_id"), str)
+            or not re.fullmatch(r"S\d+", item["source_id"])
+        ):
+            return "FIX: Each key_findings entry must have a single-line string claim and unbracketed source_id (S1, S2)."
     refs = spec.get("references")
     if not isinstance(refs, list) or not refs:
         return "FIX: references must be a non-empty list of {source_id, title, url} objects (or emit status='refused' if zero sources exist)."
@@ -33,14 +59,19 @@ def _validate_render_input(spec: Any) -> str | None:
         if (
             not isinstance(ref, dict)
             or not isinstance(ref.get("source_id"), str)
+            or not re.fullmatch(r"S\d+", ref["source_id"])
             or not isinstance(ref.get("title"), str)
-            or not isinstance(ref.get("url"), str)
             or not ref["title"].strip()
-            or not ref["url"].strip().startswith("http")
+            or _has_newline(ref["title"])
+            or not isinstance(ref.get("url"), str)
+            or _has_newline(ref["url"])
+            or not _VALID_URL_RE.fullmatch(ref["url"].strip())
         ):
-            return "FIX: Each reference must have non-empty string source_id, title, and verbatim http(s) url (if zero sources exist, emit status='refused' with empty lists)."
-    if not isinstance(spec.get("cited_urls"), list):
-        return "FIX: cited_urls must be a list."
+            return "FIX: Each reference must have unbracketed source_id (S1, S2), single-line title, and valid http(s):// url."
+    if not isinstance(spec.get("cited_urls"), list) or not all(
+        isinstance(u, str) and not _has_newline(u) and _VALID_URL_RE.fullmatch(u.strip()) for u in spec["cited_urls"]
+    ):
+        return "FIX: cited_urls must be a list of valid single-line http(s):// URLs."
     return None
 
 
@@ -84,7 +115,6 @@ def render_brief(spec: dict[str, Any]) -> dict[str, Any]:
         if style == "IEEE":
             lines.append(f"[{idx}] {title}, [Online]. Available: {url}")
         else:
-            # APA 7 static online source format: no "Retrieved from" for non-updating pages
             lines.append(f"- {title}. (n.d.). {url}")
 
     return {

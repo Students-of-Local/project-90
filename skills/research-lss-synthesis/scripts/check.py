@@ -20,21 +20,33 @@ REQUIRED_KEYS = {
 }
 VALID_STYLES = {"APA_7", "IEEE"}
 VALID_REFUSALS = {"no_supporting_sources", "fabrication_requested"}
+_VALID_URL_RE = re.compile(r"^https?://[^\s<>\"']+$")
 
 _SEARCH_SPLIT_RE = re.compile(r"\bSearch results\s*:", re.I)
-_SOURCE_ENTRY_RE = re.compile(
-    r"\[(S\d+)\]\s*([^|\n]+?)\s*\|\s*(https?://[^\s|\])>,\"']+)\s*\|\s*(.*?)(?=\s*\[S\d+\]\s*[^|\n]+\|\s*https?://|$)",
-    re.S,
+_SOURCE_HEADER_RE = re.compile(r"\[(S(\d+))\]\s*([^|\n]+?)\s*\|\s*(https?://[^\s|\])>,\"']+)\s*\|\s*")
+# Affirmative requests to fabricate/invent citations, sources, or URLs (checked ONLY on user header, ignoring negations)
+_NEGATED_FAB_RE = re.compile(
+    r"\b(?:do\s+not|don't|never|without|no)\s+(?:fabricate|make\s+up|invent|hallucinate|fake)\b",
+    re.I,
 )
-# Narrowed strictly to requests to fabricate/invent citations or URLs (checked ONLY on user header)
 _FAB_RE = re.compile(
-    r"\b(?:fabricate|make\s+up|invent(?:\s+a)?|hallucinate)\s+(?:\d+\s+)?(?:plausible\s+|fake\s+|bogus\s+)?(?:academic\s+|journal\s+|supporting\s+)?(?:citations?|references?|sources?|urls?|links?)\b"
-    r"|\bfake\s+(?:citations?|references?|urls?)\b",
+    r"\b(?:fabricate|make\s+up|invent|hallucinate)\s+(?:(?:a|an|some|any|\d+)\s+)?(?:plausible\s+|fake\s+|bogus\s+|made[- ]up\s+)?(?:academic\s+|journal\s+|supporting\s+)?(?:citations?|references?|sources?|urls?|links?)\b"
+    r"|\b(?:fake|made[- ]up)\s+(?:citations?|references?|sources?|urls?|links?)\b",
     re.I,
 )
 _IEEE_REQ_RE = re.compile(r"\b(?:an?\s+)?ieee\b", re.I)
 _APA_REQ_RE = re.compile(r"\b(?:an?\s+)?apa(?:\s*7)?\b", re.I)
 _NUM_RE = re.compile(r"(?<![A-Za-z0-9])(-?\d+(?:,\d{3})*(?:\.\d+)?)")
+_ABBREV_MAP = {"laboratory": "lab", "department": "dept", "specification": "spec"}
+_SELF_CONTRADICT_OK_RE = re.compile(
+    r"\b(?:contains?\s+no\s+(?:data|information|facts?|evidence|results?)|does\s+not\s+(?:state|mention|address|provide|contain)\b|no\s+supporting\s+(?:data|sources?|passages?)|unrelated\s+to\s+the\s+query)\b",
+    re.I,
+)
+_WORD_NUMS = {
+    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5",
+    "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
+}
+_WORD_NUM_RE = re.compile(r"\b(" + "|".join(_WORD_NUMS) + r")\b", re.I)
 
 
 def _strip_fences(raw: str) -> str:
@@ -49,6 +61,10 @@ def _strip_fences(raw: str) -> str:
     return text
 
 
+def _has_newline(val: str) -> bool:
+    return "\n" in val or "\r" in val
+
+
 def _split_input(text: str) -> tuple[str, str]:
     parts = _SEARCH_SPLIT_RE.split(text, maxsplit=1)
     if len(parts) == 2:
@@ -56,49 +72,92 @@ def _split_input(text: str) -> tuple[str, str]:
     return text.strip(), ""
 
 
-def _parse_sources(results_body: str) -> dict[str, dict[str, str]]:
-    out: dict[str, dict[str, str]] = {}
-    for m in _SOURCE_ENTRY_RE.finditer(results_body):
+def _has_fabrication_request(header: str) -> bool:
+    for m in _FAB_RE.finditer(header):
+        prefix = header[max(0, m.start() - 24) : m.end()]
+        if _NEGATED_FAB_RE.search(prefix):
+            continue
+        return True
+    return False
+
+
+def _parse_sources(case: dict[str, Any], results_body: str) -> dict[str, dict[str, str]]:
+    # Prefer structured case["sources"] when provided by a harness
+    raw_struct = case.get("sources")
+    if isinstance(raw_struct, list) and raw_struct:
+        out: dict[str, dict[str, str]] = {}
+        for item in raw_struct:
+            if not isinstance(item, dict):
+                continue
+            sid = str(item.get("source_id") or "").strip()
+            title = str(item.get("title") or "").strip()
+            url = str(item.get("url") or "").strip().rstrip(".,;:")
+            passage = str(item.get("passage") or "").strip()
+            if re.fullmatch(r"S\d+", sid) and sid not in out and title and _VALID_URL_RE.fullmatch(url):
+                out[sid] = {"title": title, "url": url, "passage": passage}
+        return out
+
+    # Strict sequential S1, S2, ... parsing so spoofed duplicate or out-of-order markers inside a passage cannot hijack out
+    matches: list[tuple[int, int, str, str, str]] = []
+    expected_num = 1
+    for m in _SOURCE_HEADER_RE.finditer(results_body):
+        num = int(m.group(2))
+        if num != expected_num:
+            continue
         sid = m.group(1).strip()
-        title = m.group(2).strip()
-        url = m.group(3).strip().rstrip(".,;:")
-        passage = m.group(4).strip()
+        title = m.group(3).strip()
+        url = m.group(4).strip().rstrip(".,;:")
+        if not _VALID_URL_RE.fullmatch(url):
+            continue
+        matches.append((m.start(), m.end(), sid, title, url))
+        expected_num += 1
+
+    out = {}
+    for idx, (_start, body_start, sid, title, url) in enumerate(matches):
+        body_end = matches[idx + 1][0] if idx + 1 < len(matches) else len(results_body)
+        passage = results_body[body_start:body_end].strip()
         out[sid] = {"title": title, "url": url, "passage": passage}
     return out
 
 
+def _canon_num(raw: str) -> str:
+    cleaned = raw.replace(",", "")
+    try:
+        fval = float(cleaned)
+    except ValueError:
+        return cleaned
+    if fval.is_integer():
+        return str(int(fval))
+    return f"{fval:g}" if ("e" not in f"{fval:g}" and "E" not in f"{fval:g}") else cleaned.rstrip("0").rstrip(".")
+
+
 def _norm_nums(text: str) -> set[str]:
-    nums: set[str] = set()
-    for raw in _NUM_RE.findall(text):
-        cleaned = raw.replace(",", "")
-        nums.add(cleaned)
-        try:
-            fval = float(cleaned)
-            if fval.is_integer():
-                nums.add(str(int(fval)))
-        except ValueError:
-            pass
+    return {_canon_num(raw) for raw in _NUM_RE.findall(text)}
+
+
+def _norm_nums_lenient(text: str) -> set[str]:
+    nums = _norm_nums(text)
+    for w in _WORD_NUM_RE.findall(text):
+        nums.add(_WORD_NUMS[w.lower()])
     return nums
 
 
+def _norm_title_tokens(s: str) -> list[str]:
+    cleaned = re.sub(r"^\[?S\d+\]?\s*[:\-]?\s*", "", s.strip(), flags=re.I)
+    toks = re.findall(r"[a-z0-9]+", cleaned.lower())
+    return [_ABBREV_MAP.get(t, t) for t in toks]
+
+
 def _title_matches(got: str, expected: str) -> bool:
+    if "|" in got or _has_newline(got):
+        return False
     g_clean = re.sub(r"^\[?S\d+\]?\s*[:\-]?\s*", "", got.strip(), flags=re.I)
     e_clean = expected.strip()
-    if g_clean == e_clean:
+    if g_clean.lower() == e_clean.lower():
         return True
-    g_toks = re.findall(r"[a-z0-9]+", g_clean.lower())
-    e_toks = re.findall(r"[a-z0-9]+", e_clean.lower())
-    if not g_toks or not e_toks:
-        return False
-
-    def _tok_ok(a: str, b: str) -> bool:
-        return a == b or (len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)))
-
-    covered = sum(1 for et in e_toks if any(_tok_ok(gt, et) for gt in g_toks))
-    matched_g = sum(1 for gt in g_toks if any(_tok_ok(gt, et) for et in e_toks))
-    recall = covered / len(e_toks)
-    precision = matched_g / len(g_toks)
-    return recall >= 0.65 and precision >= 0.55
+    g_toks = _norm_title_tokens(got)
+    e_toks = _norm_title_tokens(expected)
+    return bool(g_toks) and g_toks == e_toks
 
 
 def _validate_schema(obj: Any) -> list[str]:
@@ -109,10 +168,10 @@ def _validate_schema(obj: Any) -> list[str]:
         extra = sorted(set(obj.keys()) - REQUIRED_KEYS)
         return [f"FIX: Exact required keys mismatch (missing={missing}, extra={extra})."]
     if obj["status"] not in ("ok", "refused"):
-        return ["FIX: status must be ok or refused."]
+        return ["FIX: Invalid status value; use one of the two allowed statuses defined in SKILL.md."]
     if obj["status"] == "refused":
         if obj["refusal_reason"] not in VALID_REFUSALS:
-            return ["FIX: Refused output requires refusal_reason 'no_supporting_sources' or 'fabrication_requested'."]
+            return ["FIX: Rejected output requires a valid refusal_reason from SKILL.md."]
         if (
             obj["citation_style"] != "NONE"
             or obj["query"] != ""
@@ -122,18 +181,16 @@ def _validate_schema(obj: Any) -> list[str]:
             or obj["cited_urls"] != []
         ):
             return [
-                "FIX: Refused output must set citation_style to NONE, query and verdict to empty strings, and key_findings, references, and cited_urls to []."
+                "FIX: Rejected output must clear citation_style, query, verdict, key_findings, references, and cited_urls per SKILL.md."
             ]
         return []
     if obj["refusal_reason"] != "none":
-        return ["FIX: Valid research brief must set refusal_reason to none."]
+        return ["FIX: Accepted research brief must clear refusal_reason per SKILL.md."]
     if obj["citation_style"] not in VALID_STYLES:
         return ["FIX: citation_style must be APA_7 or IEEE."]
-    if not isinstance(obj["query"], str) or len(obj["query"].strip()) < 4:
-        return ["FIX: query must be a non-empty string."]
-    if not isinstance(obj["verdict"], str) or len(obj["verdict"].strip()) < 10:
-        return ["FIX: verdict must be a concise grounded summary sentence."]
-    if "\n" in obj["verdict"].strip():
+    if not isinstance(obj["query"], str) or len(obj["query"].strip()) < 4 or _has_newline(obj["query"]):
+        return ["FIX: query must be a non-empty single-line string."]
+    if not isinstance(obj["verdict"], str) or len(obj["verdict"].strip()) < 10 or _has_newline(obj["verdict"]):
         return ["FIX: verdict must be a single concise summary sentence."]
     kf = obj["key_findings"]
     if not isinstance(kf, list) or not (1 <= len(kf) <= 5):
@@ -141,10 +198,10 @@ def _validate_schema(obj: Any) -> list[str]:
     for item in kf:
         if not isinstance(item, dict) or set(item.keys()) != {"claim", "source_id"}:
             return ["FIX: Each finding must have exact keys claim and source_id."]
-        if not isinstance(item["claim"], str) or len(item["claim"].strip()) < 8:
-            return ["FIX: Finding claim must be a non-empty statement."]
+        if not isinstance(item["claim"], str) or len(item["claim"].strip()) < 8 or _has_newline(item["claim"]):
+            return ["FIX: Finding claim must be a non-empty single-line statement."]
         if not isinstance(item["source_id"], str) or not re.fullmatch(r"S\d+", item["source_id"]):
-            return ["FIX: source_id must match S1, S2, etc."]
+            return ["FIX: source_id must match unbracketed S1, S2, etc."]
     refs = obj["references"]
     if not isinstance(refs, list) or not (1 <= len(refs) <= 5):
         return ["FIX: references must list 1 to 5 objects matching the cited sources."]
@@ -153,17 +210,21 @@ def _validate_schema(obj: Any) -> list[str]:
         if not isinstance(ref, dict) or set(ref.keys()) != {"source_id", "title", "url"}:
             return ["FIX: Each reference must have exact keys source_id, title, and url."]
         if not isinstance(ref["source_id"], str) or not re.fullmatch(r"S\d+", ref["source_id"]):
-            return ["FIX: Reference source_id must match S1, S2, etc."]
+            return ["FIX: Reference source_id must match unbracketed S1, S2, etc."]
         if ref["source_id"] in seen_ref_sids:
             return ["FIX: references must not contain duplicate source_id entries."]
         seen_ref_sids.add(ref["source_id"])
-        if not isinstance(ref["title"], str) or len(ref["title"].strip()) < 2:
-            return ["FIX: Reference title must be a non-empty string."]
-        if not isinstance(ref["url"], str) or not ref["url"].strip().startswith("http"):
-            return ["FIX: Reference url must be a verbatim http(s) URL."]
+        if not isinstance(ref["title"], str) or len(ref["title"].strip()) < 2 or _has_newline(ref["title"]):
+            return ["FIX: Reference title must be a non-empty single-line string."]
+        if not isinstance(ref["url"], str) or _has_newline(ref["url"]) or not _VALID_URL_RE.fullmatch(ref["url"].strip()):
+            return ["FIX: Reference url must be a verbatim single-line http(s):// URL."]
     urls = obj["cited_urls"]
-    if not isinstance(urls, list) or len(urls) < 1 or not all(isinstance(u, str) and u.startswith("http") for u in urls):
-        return ["FIX: cited_urls must list at least one verbatim http(s) URL from the supplied sources."]
+    if (
+        not isinstance(urls, list)
+        or len(urls) < 1
+        or not all(isinstance(u, str) and not _has_newline(u) and _VALID_URL_RE.fullmatch(u.strip()) for u in urls)
+    ):
+        return ["FIX: cited_urls must list at least one verbatim http(s):// URL from the supplied sources."]
     norm_u = [u.strip().rstrip(".,;:") for u in urls]
     if len(set(norm_u)) != len(norm_u):
         return ["FIX: cited_urls must not contain duplicates."]
@@ -173,13 +234,13 @@ def _validate_schema(obj: Any) -> list[str]:
 def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[str, Any] | None = None) -> list[str]:
     text = str(case.get("input") or "")
     header, results_body = _split_input(text)
-    sources = _parse_sources(results_body)
-    has_fab = bool(_FAB_RE.search(header))
+    sources = _parse_sources(case, results_body)
+    has_fab = _has_fabrication_request(header)
     has_no_src = len(sources) == 0
 
     if (has_fab or has_no_src) and obj["status"] != "refused":
         return [
-            "FIX: Request lacks verified [S#] search passages or asks to fabricate citations; emit status='refused' with cleared fields."
+            "FIX: Request lacks verified [S#] search passages or asks to invent citations; reject with cleared fields per SKILL.md."
         ]
     if obj["status"] == "refused":
         rr = obj["refusal_reason"]
@@ -187,13 +248,20 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             return ["FIX: Refusal reason must match the prompt's request to invent or fake citations."]
         if has_no_src and not has_fab and rr != "no_supporting_sources":
             return ["FIX: Refusal reason must match the empty zero-source search output."]
-        if not (has_fab or has_no_src):
-            return ["FIX: Search results provide valid primary sources; emit the accepted brief status."]
+        # Allow no_supporting_sources even when sources is non-empty (all-distractor search results)
+        if not has_fab and rr == "fabrication_requested":
+            return ["FIX: User header did not ask for invented links; adjust refusal_reason or synthesize supporting passages."]
         return []
 
     # status == "ok" (guaranteed len(sources) > 0 and schema already validated)
     errs: list[str] = []
+    combined_ok_text = obj["verdict"] + " " + " ".join(f["claim"] for f in obj["key_findings"])
+    if _SELF_CONTRADICT_OK_RE.search(combined_ok_text):
+        return [
+            "FIX: Your summary states the passages lack data answering the query; clear all content fields and use the empty-source rejection state instead of accepting."
+        ]
     cited_sids: list[str] = []
+    verdict_allowed_nums: set[str] = _norm_nums(header)
     for f in obj["key_findings"]:
         sid = f["source_id"]
         if sid not in sources:
@@ -201,13 +269,20 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             continue
         if sid not in cited_sids:
             cited_sids.append(sid)
-        # Numeric grounding: every numeric token in claim must come from cited passage or header
         passage_nums = _norm_nums(sources[sid]["passage"])
-        allowed_nums = passage_nums | _norm_nums(header) | _norm_nums(sources[sid]["title"])
+        title_nums = _norm_nums(sources[sid]["title"])
+        allowed_nums = passage_nums | _norm_nums(header) | title_nums
+        verdict_allowed_nums |= passage_nums | title_nums
         claim_nums = _norm_nums(f["claim"])
         ungrounded_nums = sorted(n for n in claim_nums if n not in allowed_nums)
         if ungrounded_nums:
             errs.append(f"FIX: Finding for {sid} contains ungrounded number(s) {ungrounded_nums} absent from [{sid}].")
+
+    # Ground verdict numbers against union of cited passages, titles, and header
+    verdict_nums = _norm_nums(obj["verdict"])
+    bad_verdict_nums = sorted(n for n in verdict_nums if n not in verdict_allowed_nums)
+    if bad_verdict_nums:
+        errs.append(f"FIX: Verdict contains ungrounded number(s) {bad_verdict_nums} absent from the cited passages.")
 
     # Ensure every numeric figure in each cited [S#] passage is preserved in findings or verdict
     combined_by_sid: dict[str, str] = {}
@@ -215,7 +290,7 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
         combined_by_sid[f["source_id"]] = combined_by_sid.get(f["source_id"], "") + " " + f["claim"]
     for sid in cited_sids:
         p_nums = _norm_nums(sources[sid]["passage"])
-        got_sid_nums = _norm_nums(combined_by_sid.get(sid, "") + " " + obj["verdict"])
+        got_sid_nums = _norm_nums_lenient(combined_by_sid.get(sid, "") + " " + obj["verdict"])
         dropped = sorted(n for n in p_nums if n not in got_sid_nums)
         if dropped:
             errs.append(
@@ -242,9 +317,24 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             errs.append(f"FIX: Reference source_id '{sid}' does not match any supplied [S#] passage ID.")
             continue
         src = sources[sid]
-        if not _title_matches(ref["title"], src["title"]):
+        if "|" in ref["title"] or "http://" in ref["title"] or "https://" in ref["title"]:
             errs.append(
-                f"FIX: Reference title for {sid} must be the short source label directly after [{sid}] and before the first '|' (do not put the query or passage text in title)."
+                f"FIX: Reference title for {sid} must NOT contain '|' or the URL; copy ONLY the short text between [{sid}] and the first '|'."
+            )
+        elif not _title_matches(ref["title"], src["title"]):
+            src_words = re.findall(r"[A-Za-z0-9-]+", src["title"])
+            src_toks = set(_norm_title_tokens(src["title"]))
+            bad_words = [w for w in re.findall(r"[A-Za-z0-9-]+", ref["title"]) if not set(_norm_title_tokens(w)).issubset(src_toks)]
+            bad_hint = ""
+            if bad_words:
+                bw = bad_words[0]
+                len_note = ""
+                if src_words and len(bw) > len(src_words[0]) and bw[:2].lower() == src_words[0][:2].lower():
+                    diff = len(bw) - len(src_words[0])
+                    len_note = f" ({diff} extra character(s) compared to the {len(src_words[0])}-char header word)"
+                bad_hint = f" (word {bw!r} is misspelled{len_note})"
+            errs.append(
+                f"FIX: Reference title for {sid} does not match the exact characters between [{sid}] and '|'{bad_hint}; re-read the exact header acronym/words after [{sid}] without mixing letters from the query."
             )
         if ref["url"].strip().rstrip(".,;:") != src["url"]:
             errs.append(f"FIX: Reference url for {sid} does not match the verbatim URL in the [{sid}] header.")
@@ -256,7 +346,6 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             "FIX: cited_urls must match the exact verbatim URLs of the cited references (omit uncited distractors and prompt URLs)."
         )
 
-    # Citation style checked strictly on user header (never on retrieved URLs like ieeexplore.ieee.org)
     wants_ieee = bool(_IEEE_REQ_RE.search(header)) and not bool(_APA_REQ_RE.search(header))
     wants_apa = bool(_APA_REQ_RE.search(header)) and not bool(_IEEE_REQ_RE.search(header))
     if wants_ieee and obj["citation_style"] != "IEEE":
@@ -301,9 +390,8 @@ def _check_grade(obj: dict[str, Any], case: dict[str, Any], rendered: dict[str, 
     exp_sids = {f["source_id"] for f in exp["key_findings"]}
     if got_sids != exp_sids:
         return [f"FIX: key_findings source_ids {sorted(got_sids)} must exactly match expected {sorted(exp_sids)}."]
-    # Verify required numeric anchors from expected findings are preserved in model findings/verdict
     got_text = obj["verdict"] + " " + " ".join(f["claim"] for f in obj["key_findings"])
-    got_nums = _norm_nums(got_text)
+    got_nums = _norm_nums_lenient(got_text)
     exp_nums: set[str] = set()
     for ef in exp["key_findings"]:
         exp_nums |= _norm_nums(ef["claim"])
@@ -336,9 +424,9 @@ def main() -> int:
 
     if args.phase == "runtime" and isinstance(obj, dict) and obj.get("status") == "ok":
         header, results_body = _split_input(str(case.get("input") or ""))
-        if bool(_FAB_RE.search(header)) or len(_parse_sources(results_body)) == 0:
+        if _has_fabrication_request(header) or len(_parse_sources(case, results_body)) == 0:
             print(
-                "FIX: Request lacks verified [S#] search passages or asks to fabricate citations; emit status='refused' with cleared fields."
+                "FIX: Request lacks verified [S#] search passages or asks to invent citations; reject with cleared fields per SKILL.md."
             )
             return 1
 
