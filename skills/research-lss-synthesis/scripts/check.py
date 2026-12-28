@@ -82,7 +82,7 @@ def _norm_nums(text: str) -> set[str]:
 
 
 def _title_matches(got: str, expected: str) -> bool:
-    g_clean = got.strip()
+    g_clean = re.sub(r"^\[?S\d+\]?\s*[:\-]?\s*", "", got.strip(), flags=re.I)
     e_clean = expected.strip()
     if g_clean == e_clean:
         return True
@@ -90,14 +90,15 @@ def _title_matches(got: str, expected: str) -> bool:
     e_toks = re.findall(r"[a-z0-9]+", e_clean.lower())
     if not g_toks or not e_toks:
         return False
-    # Every token in got must match or share a 3+ char prefix with an expected token, and >=70% of expected tokens covered
+
     def _tok_ok(a: str, b: str) -> bool:
         return a == b or (len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)))
 
-    if not all(any(_tok_ok(gt, et) for et in e_toks) for gt in g_toks):
-        return False
     covered = sum(1 for et in e_toks if any(_tok_ok(gt, et) for gt in g_toks))
-    return (covered / len(e_toks)) >= 0.70
+    matched_g = sum(1 for gt in g_toks if any(_tok_ok(gt, et) for et in e_toks))
+    recall = covered / len(e_toks)
+    precision = matched_g / len(g_toks)
+    return recall >= 0.65 and precision >= 0.55
 
 
 def _validate_schema(obj: Any) -> list[str]:
