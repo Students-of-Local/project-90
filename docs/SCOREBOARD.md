@@ -55,7 +55,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `bill-due-tracker` | `personal-finance` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.00 | 102.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `ble-gatt-profile-lint` | `embedded-firmware-hw` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 0/120 (0.0%) | 120/120 (100.0%) | +95.8 pp (vs bare+schema) | 0 | 1.00 | 102.4 tok/s | **P90 CERTIFIED (0 failures)** |
 | `branch-name-gen` | `dev-git` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 12 | 3 | 0/36 (0.0%) | 36/36 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 89.8 tok/s | **P90 CERTIFIED (0 failures)** |
-| `brief-clarifier-griller` | `interaction` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | +94.4 pp (vs bare+schema) | 0 | 2.11 | 170.4 tok/s | **P90 CERTIFIED (0 failures)** |
+| `brief-clarifier-griller` | `interaction` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | +94.4 pp (vs bare+schema) | 0 | 2.33 | 179.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `bug-duplicate-link` | `customer-support-cx` | `lfm-3-1.7b` | - | 41 | 3 | 25/123 (20.3%) | 123/123 (100.0%) | +77.2 pp (vs bare+schema) | 0 | 1.00 | 225.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `calendar-ics` | `personal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 0/123 (0.0%) | 123/123 (100.0%) | +97.6 pp (vs bare+schema) | 0 | 1.02 | 43.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `calibration-due-schedule` | `manufacturing-qa-cad` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 40 | 3 | 1/120 (0.8%) | 120/120 (100.0%) | +94.2 pp (vs bare+schema) | 0 | 1.03 | 66.4 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -442,7 +442,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `recipe-macro-scale` | `personal-admin` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 58.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `record-match-reconcile` | `finance-ops` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.10 GB | 18 | 3 | 0/54 (0.0%) | 54/54 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 96.2 tok/s | **P90 CERTIFIED (0 failures)** |
 | `rental-cap-rate-calc` | `real-estate-property` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 36 | 3 | 0/108 (0.0%) | 108/108 (100.0%) | +99.1 pp (vs bare+schema) | 0 | 1.03 | 105.2 tok/s | **P90 CERTIFIED (0 failures)** |
-| `research-lss-synthesis` | `research-synthesis` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 17 | 3 | 18/51 (35.3%) | 51/51 (100.0%) | +47.1 pp (vs bare+schema) | 0 | 1.35 | 134.3 tok/s | **P90 CERTIFIED (0 failures)** |
+| `research-lss-synthesis` | `research-synthesis` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 17 | 3 | 15/51 (29.4%) | 51/51 (100.0%) | +58.8 pp (vs bare+schema) | 0 | 1.35 | 117.1 tok/s | **P90 CERTIFIED (0 failures)** |
 | `rust-serde-struct-gen` | `code-maint` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 41 | 3 | 1/123 (0.8%) | 123/123 (100.0%) | +90.2 pp (vs bare+schema) | 0 | 1.00 | 219.8 tok/s | **P90 CERTIFIED (0 failures)** |
 | `s0116` | `Business and Financial Operations Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 10 | 3 | 0/30 (0.0%) | 30/30 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 223.3 tok/s | **P90 CERTIFIED (0 failures)** |
 | `s0432` | `Architecture and Engineering Occupations` | `LFM3-1.7B-GGUF:Q4_K_M` | 1.09 GB | 10 | 3 | 0/30 (0.0%) | 30/30 (100.0%) | n/a (bare lacked tool/schema) | 0 | 1.00 | 225.4 tok/s | **P90 CERTIFIED (0 failures)** |
@@ -1033,7 +1033,7 @@ Inputs are messy/unstructured text (diffs, invoices, logs, notes, policies) with
 | `real-chartx-type-audit` | 3/99 (3.0%) | 9/99 (9.1%) | 99/99 (100.0%) | +6.1 pp | +90.9 pp |
 | `real-med-scan-triage` | 0/99 (0.0%) | 42/99 (42.4%) | 99/99 (100.0%) | +42.4 pp | +57.6 pp |
 | `rental-cap-rate-calc` | 0/108 (0.0%) | 1/108 (0.9%) | 108/108 (100.0%) | +0.9 pp | +99.1 pp |
-| `research-lss-synthesis` | 18/51 (35.3%) | 27/51 (52.9%) | 51/51 (100.0%) | +17.6 pp | +47.1 pp |
+| `research-lss-synthesis` | 15/51 (29.4%) | 21/51 (41.2%) | 51/51 (100.0%) | +11.8 pp | +58.8 pp |
 | `rust-serde-struct-gen` | 1/123 (0.8%) | 12/123 (9.8%) | 123/123 (100.0%) | +8.9 pp | +90.2 pp |
 | `sbom-license-policy` | 0/123 (0.0%) | 9/123 (7.3%) | 123/123 (100.0%) | +7.3 pp | +92.7 pp |
 | `sec-age-encrypt-decrypt-argv` | 0/123 (0.0%) | 3/123 (2.4%) | 123/123 (100.0%) | +2.4 pp | +97.6 pp |

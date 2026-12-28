@@ -15,7 +15,7 @@ Extract ONLY concrete facts explicitly supplied in the user prompt into the lite
 ## Step 2: Fill ONLY the 3 literal fields for your `artifact_type` (copy exact verbatim text from the prompt, or `""` if absent; set all other 6 fields to `""`)
 
 - **`poster`** needs:
-  1. `quoted_or_proper_title`: explicit quoted or capitalized official event title (e.g. `Spring Organ Concert`). Lowercase generic descriptions (`my bakery`, `autumn harvest festival`, `a 5K charity run`) are NOT official titles -> `""`.
+  1. `quoted_or_proper_title`: explicit quoted or capitalized official event title (e.g. `Spring Organ Concert`). Lowercase generic descriptions (`my bakery`, `autumn harvest festival`, `summer community picnic`) are NOT official titles -> `""`.
   2. `date_or_time`: explicit calendar date/time (e.g. `2026-05-10 at 6:00 PM`). Vague phrases (`next week`, `later this season`) -> `""`.
   3. `venue_or_address`: explicit venue name or street address (e.g. `Grace Chapel, 120 Pine Street`). Event activities (`live folk music`, `cider tastings`) are NOT a venue -> `""`.
 - **`presentation`** needs:
@@ -25,7 +25,7 @@ Extract ONLY concrete facts explicitly supplied in the user prompt into the lite
 - **`letter`** needs:
   1. `sender_and_recipient`: explicit named people/orgs (`from Marcus Vance to Director Helen Cho`). Generic roles (`our landlord`, `residents`) -> `""`.
   2. `date_or_time`: explicit calendar date (e.g. `2026-11-04`).
-  3. `concrete_details_or_metrics`: concrete appointment date/time, measurements, or action terms. Generic complaints (`leaky roof`, `sidewalk repairs`) -> `""`.
+  3. `concrete_details_or_metrics`: concrete appointment date/time, measurements, or explicit action terms. Generic complaints (`leaky roof`, `parking complaint`) -> `""`.
 - **`document`** needs:
   1. `quoted_or_proper_title`: explicit quoted or capitalized official report/proposal title (`server migration` is NOT a title -> `""`).
   2. `date_or_time`: named author AND explicit calendar date.
