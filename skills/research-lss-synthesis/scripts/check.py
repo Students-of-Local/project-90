@@ -223,7 +223,9 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             continue
         src = sources[sid]
         if ref["title"].strip() != src["title"]:
-            errs.append(f"FIX: Reference title for {sid} does not match the verbatim title in the [{sid}] header.")
+            errs.append(
+                f"FIX: Reference title for {sid} was altered; copy the exact substring between [{sid}] and the first '|' verbatim without expanding abbreviations."
+            )
         if ref["url"].strip().rstrip(".,;:") != src["url"]:
             errs.append(f"FIX: Reference url for {sid} does not match the verbatim URL in the [{sid}] header.")
         expected_ref_urls.append(src["url"])

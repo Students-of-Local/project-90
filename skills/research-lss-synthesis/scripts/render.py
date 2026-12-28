@@ -12,6 +12,8 @@ def _validate_render_input(spec: Any) -> str | None:
         return "FIX: Spec must be a JSON object with status 'ok' or 'refused'."
     if spec["status"] == "refused":
         return None
+    if spec.get("refusal_reason") not in (None, "none"):
+        return "FIX: A refusal must set status='refused', citation_style='NONE', query='', verdict='', key_findings=[], references=[], and cited_urls=[]."
     if spec.get("citation_style") not in ("APA_7", "IEEE"):
         return "FIX: citation_style must be APA_7 or IEEE."
     if not isinstance(spec.get("query"), str) or not spec["query"].strip():

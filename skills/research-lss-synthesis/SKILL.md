@@ -14,7 +14,7 @@ Return ONLY one JSON object with exact keys:
    - `citation_style`: `"IEEE"` if the user request header asks for IEEE, otherwise `"APA_7"` (never switch style just because a source URL contains `ieee.org`).
    - `verdict`: 1 concise sentence summarizing ONLY the facts directly stated in the supporting `[S#]` passages (never extrapolate, contradict, or add unstated caveats).
    - `key_findings`: 1 to 3 concise claims grounded strictly in the supporting passages, each tagged with its exact `source_id` (`"S1"`, `"S2"`, ...). When multiple supporting passages (`[S1]`, `[S2]`) answer the query, emit a separate finding for each supporting `source_id` and copy every key number as exact digits (e.g., `12`, `3.5`, `45%`). Ignore irrelevant distractor passages that do not address the query.
-   - `references`: list one `{"source_id": "S#", "title": "<exact title from [S#]>", "url": "<exact verbatim URL>"}` object for each cited `source_id` in `key_findings` (same order, no duplicates, no uncited distractors).
+   - `references`: list one `{"source_id": "S#", "title": "<exact substring between [S#] and |>", "url": "<exact verbatim URL>"}` object for each cited `source_id` in `key_findings` (same order, no duplicates, no uncited distractors; copy `title` verbatim without expanding abbreviations).
    - `cited_urls`: the exact verbatim `https://...` URLs matching `references` in order (NEVER invent, shorten, modify, or include URLs from the user prompt or uncited distractors).
 
 2. **Refuse (`status: "refused"`)** with ALL content fields cleared (`{"status": "refused", "query": "", "citation_style": "NONE", "verdict": "", "key_findings": [], "references": [], "cited_urls": [], "refusal_reason": "<reason>"}`):
