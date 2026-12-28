@@ -8,6 +8,7 @@ import platform
 import re
 import statistics
 import subprocess
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -20,6 +21,7 @@ from p90.decision import (
     DECISION_MODELS, DecisionBackend, DecisionError, DecisionUnavailable, apply_decisions, build_questions, decision_fields,
     decision_record, decision_url,
 )
+from p90.preprocess import PreprocessResult, _MAX_CASE_IMAGES, run_case_preprocess, verify_loaded_preprocess_matches_source
 from p90.schema import (
     MAX_TOASTER_PARAMS_B,
     SUPPORTED_AUDIO_SUFFIXES,
@@ -132,6 +134,17 @@ _IMAGE_MIMES = {
 }
 
 
+def _detect_image_mime(raw_bytes: bytes, path: Path) -> str:
+    """Derive outgoing image MIME strictly from validated PNG/JPEG/WEBP magic bytes; reject unrecognized signatures."""
+    if raw_bytes[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if raw_bytes[:2] == b"\xff\xd8":
+        return "image/jpeg"
+    if len(raw_bytes) >= 12 and raw_bytes[:4] == b"RIFF" and raw_bytes[8:12] == b"WEBP":
+        return "image/webp"
+    raise RuntimeError(f"Image {path.name!r} is not a permitted PNG, JPEG, or WEBP file.")
+
+
 def _build_user_message(
     spec: SkillSpec,
     case: dict[str, Any],
@@ -140,23 +153,30 @@ def _build_user_message(
     override_images: tuple[Path, ...] | None = None,
 ) -> dict[str, Any]:
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
+    from p90.preprocess import _assert_image_bounds, _validate_override_images
+
     images = case.get("images")
     audio = case.get("audio")
-    if not override_images and not images and not audio:
-        return {"role": "user", "content": prompt_text}
-    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-    if override_images:
-        img_paths = list(override_images)
+    if override_images is not None:
+        img_paths = _validate_override_images(override_images)
     else:
+        raw_imgs = images or ()
+        if len(raw_imgs) > _MAX_CASE_IMAGES:
+            raise RuntimeError(f"Case lists {len(raw_imgs)} images, exceeding max {_MAX_CASE_IMAGES} per case.")
         img_paths = [
             resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
-            for rel in (images or ())
+            for rel in raw_imgs
         ]
+    if not img_paths and not audio:
+        return {"role": "user", "content": prompt_text}
+    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
     for idx, path in enumerate(img_paths, 1):
         if len(img_paths) > 1:
             parts.append({"type": "text", "text": f"Frame {idx}:"})
-        mime = _IMAGE_MIMES[path.suffix.lower()]
-        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        _assert_image_bounds(path)
+        raw_bytes = path.read_bytes()
+        mime = _detect_image_mime(raw_bytes, path)
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
         parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     for rel in audio or ():
         path = resolve_eval_asset(spec.skill_dir, rel, "audio", SUPPORTED_AUDIO_SUFFIXES, require_exists=True)
@@ -198,10 +218,13 @@ def run_trial(
     reads_input = spec.runtime_reads_input
     if not isinstance(reads_input, bool):
         raise ValueError("runtime_reads_input must be a boolean")
-    # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
-    runtime_payload = runtime_case_payload(case, include_input=reads_input)
 
+    pre = PreprocessResult()
+    has_pre = bool(spec.preprocessors)
+    decision_input = input_text
     if mode in {"bare", "bare_schema"}:
+        # Layer 1 payload strictly excludes 'expected', 'ground_truth', and real case IDs (plus input unless opted in)
+        runtime_payload = runtime_case_payload(case, include_input=reads_input)
         messages = [
             {"role": "system", "content": "You are a helpful assistant. Follow the user's request carefully."},
             _build_user_message(spec, case, f"{spec.manifest['bare_prompt']}\n\n{input_text}", override_images=override_images),
@@ -209,16 +232,44 @@ def run_trial(
         attempts_limit = 1
     elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
+        if has_pre:
+            # Strip id/expected/ground_truth before preprocessing so preprocessors never see blind grading fields
+            pre_case: dict[str, Any] = {"input": case.get("input", "")}
+            if "images" in case:
+                pre_case["images"] = case["images"]
+            with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
+                pre = run_case_preprocess(spec, pre_case, staging_dir=Path(pre_tmp), override_images=override_images)
+                prompt_with_facts = (
+                    f"{pre.prompt_block}\n\n[USER INPUT]\n{input_text}"
+                    if pre.prompt_block
+                    else input_text
+                )
+                decision_input = prompt_with_facts
+                effective_images = (
+                    pre.enhanced_images
+                    if pre.enhanced_images
+                    else (pre.staged_images if pre.staged_images else override_images)
+                )
+                user_msg = _build_user_message(
+                    spec,
+                    case,
+                    prompt_with_facts,
+                    override_images=effective_images,
+                )
+        else:
+            user_msg = _build_user_message(spec, case, input_text, override_images=override_images)
+        runtime_facts = pre.facts if has_pre else None
+        runtime_payload = runtime_case_payload(case, include_input=reads_input, facts=runtime_facts)
         messages = [
             {"role": "system", "content": skill_text},
-            _build_user_message(spec, case, input_text, override_images=override_images),
+            user_msg,
         ]
         attempts_limit = max_attempts
     else:
         raise ValueError(f"Unsupported mode: {mode}")
 
     base_messages = list(messages)
-    total_latency_ms = 0.0
+    total_latency_ms = pre.latency_ms
     total_tokens_out = 0
     tps_samples: list[float] = []
     final_output = ""
@@ -248,7 +299,7 @@ def run_trial(
     if fields:
         assert decision is not None
         try:
-            answers = decision.decide(input_text, build_questions(fields, skill_text))
+            answers = decision.decide(decision_input, build_questions(fields, skill_text))
         except DecisionError as exc:
             if mode == "distilled" and isinstance(exc, DecisionUnavailable):
                 raise  # a shipped skill's server outage is not the skill failing a case; hybrid records it
@@ -262,7 +313,7 @@ def run_trial(
                 grade_passed=False,
                 runtime_log=message[:1200],
                 grade_log=message[:1200],
-                latency_ms=round(decision.last_latency_ms, 1),
+                latency_ms=round(total_latency_ms + decision.last_latency_ms, 1),
                 tokens_out=0,
                 tok_per_sec=0.0,
                 final_output="",
@@ -304,13 +355,13 @@ def run_trial(
                 final_output = rendered.output
                 last_runtime = run_checker(
                     spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                    executor=executor,
+                    facts=pre.facts if (reads_input and has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
                 )
         else:
             final_output = raw_reply
             last_runtime = run_checker(
                 spec.checker_path, "runtime", runtime_payload, final_output, include_input=reads_input,
-                executor=executor,
+                facts=pre.facts if (reads_input and has_pre and mode in {"distilled", "hybrid"}) else None, executor=executor,
             )
 
         if mode in {"bare", "bare_schema"} or last_runtime.passed or attempt == attempts_limit:
@@ -436,6 +487,9 @@ def evaluate_skill(
     manifest_hash = _sha256_file(spec.skill_dir / "manifest.json")
     skill_md_hash = _sha256_file(spec.skill_md_path)
     renderer_hash = _sha256_file(spec.renderer_path) if spec.renderer_path is not None else None
+    builtin_preproc_hash: str | None = None
+    if spec.preprocessors and mode in {"distilled", "hybrid"}:
+        builtin_preproc_hash = verify_loaded_preprocess_matches_source()
     checker_hash = _sha256_file(spec.checker_path)
     split_hash = _sha256_file(cases_path)
     bundle_parts = sorted(h for h in (manifest_hash, skill_md_hash, renderer_hash, checker_hash) if h)
@@ -555,6 +609,14 @@ def evaluate_skill(
             "manifest_sha256": manifest_hash,
             "skill_md_sha256": skill_md_hash,
             "renderer_sha256": renderer_hash,
+            **(
+                {
+                    "preprocessors": list(spec.preprocessors),
+                    "builtin_preprocessor_sha256": builtin_preproc_hash,
+                }
+                if (spec.preprocessors and mode in {"distilled", "hybrid"})
+                else {}
+            ),
             "checker_sha256": checker_hash,
             "split_sha256": split_hash,
             "skill_bundle_sha256": bundle_hash,

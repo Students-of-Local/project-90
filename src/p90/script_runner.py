@@ -61,11 +61,23 @@ def is_frozen_legacy_checker(skill_id: str, checker_path: Path | None) -> bool:
     return _matches_pinned_digest(checker_path, FROZEN_LEGACY_CHECKERS.get(skill_id))
 
 
-def runtime_case_payload(case: dict[str, Any], *, include_input: bool = False) -> dict[str, Any]:
-    """Strip expected, ground_truth, real IDs, and case['input'] unless opted in."""
+def runtime_case_payload(
+    case: dict[str, Any],
+    *,
+    include_input: bool = False,
+    facts: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Strip expected, ground_truth, real IDs, and case['input'] unless opted in.
+
+    When `include_input` is True and preprocessed `facts` are provided, attach `facts`
+    for evidence-grounded runtime checks (still strictly excluding expected/ground_truth).
+    """
     if not isinstance(include_input, bool):
         raise ValueError("include_input must be a boolean")
-    return {"id": "runtime", "input": case["input"] if include_input else ""}
+    out: dict[str, Any] = {"id": "runtime", "input": case["input"] if include_input else ""}
+    if include_input and facts is not None:
+        out["facts"] = facts
+    return out
 
 
 def _isolated_env(staging_dir: Path) -> dict[str, str]:
@@ -233,12 +245,14 @@ Executor = Callable[..., "subprocess.CompletedProcess[str]"]
 # exception, a non-list or a non-empty list is a failure whose FIX lines are the log. Only a last stdout line that
 # starts with the nonce is the verdict, so text the checker prints is none. Known limit, as for TEST_DRIVER: code in
 # the same interpreter can walk the frames or patch what the driver calls, and so learn the nonce or change its line.
-CHECK_DRIVER = """import contextlib, importlib.util, io, json, os, sys
+CHECK_DRIVER = """import contextlib, importlib.util, inspect, io, json, os, sys
 def main():
     nonce, jobs = sys.stdin.readline().strip(), json.loads(sys.stdin.read())
     # Bound before the checker loads, so rebinding these names in their modules or in builtins changes nothing here.
     dumps, write, flush, leave, kind, size, text = json.dumps, os.write, sys.__stdout__.flush, os._exit, type, len, str
-    quiet, buffer, get = contextlib.redirect_stdout, io.StringIO, getattr
+    quiet, buffer, get, sig = contextlib.redirect_stdout, io.StringIO, getattr, inspect.signature
+    pos_only = inspect.Parameter.POSITIONAL_ONLY
+    empty_default = inspect.Parameter.empty
     spec = importlib.util.spec_from_file_location("p90_check", "scripts/check.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules["p90_check"] = module
@@ -256,8 +270,29 @@ def main():
             continue
         found = None
         try:
+            fn = get(module, name)
             with quiet(buffer()):
-                found = get(module, name)(*((case,) if phase == "grade" else (case["input"],)), output)
+                if phase == "grade":
+                    found = fn(case, output)
+                elif "facts" in case:
+                    fn_sig = sig(fn)
+                    params = list(fn_sig.parameters.values())
+                    facts_idx = next((i for i, p in enumerate(params) if p.name == "facts"), None)
+                    if facts_idx is not None and params[facts_idx].kind == pos_only:
+                        if facts_idx >= 2 and all(p.default is not empty_default for p in params[2:facts_idx]):
+                            defaults = [p.default for p in params[2:facts_idx]]
+                            found = fn(case["input"], output, *defaults, case["facts"])
+                        else:
+                            found = fn(case["input"], output)
+                    else:
+                        try:
+                            ba = fn_sig.bind(case["input"], output, facts=case["facts"])
+                        except TypeError:
+                            found = fn(case["input"], output)
+                        else:
+                            found = fn(*ba.args, **ba.kwargs)
+                else:
+                    found = fn(case["input"], output)
         except BaseException:
             verdicts.append(["FIX: " + name + " raised an exception"])
             continue
@@ -356,12 +391,17 @@ def run_checker(
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     include_input: bool = False,
+    facts: dict[str, Any] | None = None,
     executor: Executor | None = None,
 ) -> CheckResult:
     """Invoke a skill's checker in an isolated temp dir; compiles before writing payloads."""
     if phase not in {"runtime", "grade"}:
         raise ValueError(f"Invalid checker phase: {phase}")
-    effective_payload = runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload
+    effective_payload = (
+        runtime_case_payload(payload, include_input=include_input, facts=facts)
+        if phase == "runtime"
+        else payload
+    )
     if executor is not None:
         return _driver_check(checker_path, phase, effective_payload, candidate_output, timeout, executor)
     with tempfile.TemporaryDirectory(prefix="p90-check-") as tmp:
@@ -445,35 +485,47 @@ main()
 
 def run_checker_batch(
     checker_path: Path,
-    jobs: list[tuple[str, dict[str, Any], str, bool]],
+    jobs: list[tuple[Any, ...]],
     timeout: float = 60,
     *,
     compile_timeout: float = DEFAULT_COMPILE_TIMEOUT_S,
     executor: Executor | None = None,
 ) -> list[CheckResult]:
-    """Run a batch of checker probes in one isolated Python subprocess with fail-closed per-probe fallback."""
+    """Run a batch of checker probes in one isolated Python subprocess with fail-closed per-probe fallback.
+
+    Each job is `(phase, payload, candidate, include_input)` or `(phase, payload, candidate, include_input, facts)`.
+    """
     if not jobs:
         return []
-    for phase, _, _, _ in jobs:
+    norm_jobs: list[tuple[str, dict[str, Any], str, bool, dict[str, Any] | None]] = []
+    for job in jobs:
+        if len(job) == 4:
+            phase, payload, candidate, include_input = job
+            facts = None
+        elif len(job) == 5:
+            phase, payload, candidate, include_input, facts = job
+        else:
+            raise ValueError(f"Invalid batch job tuple length: {len(job)}")
         if phase not in {"runtime", "grade"}:
             raise ValueError(f"Invalid checker phase: {phase}")
+        norm_jobs.append((phase, payload, candidate, include_input, facts))
     if executor is not None or checker_path.suffix.lower() != ".py":
         return [
             run_checker(
                 checker_path, phase, payload, candidate,
                 timeout=min(timeout, 30), compile_timeout=compile_timeout,
-                include_input=include_input, executor=executor,
+                include_input=include_input, facts=facts, executor=executor,
             )
-            for phase, payload, candidate, include_input in jobs
+            for phase, payload, candidate, include_input, facts in norm_jobs
         ]
 
     wire_jobs = [
         [
             phase,
-            runtime_case_payload(payload, include_input=include_input) if phase == "runtime" else payload,
+            runtime_case_payload(payload, include_input=include_input, facts=facts) if phase == "runtime" else payload,
             candidate,
         ]
-        for phase, payload, candidate, include_input in jobs
+        for phase, payload, candidate, include_input, facts in norm_jobs
     ]
     nonce = secrets.token_hex(16)
     stdin_text = nonce + "\n" + json.dumps(wire_jobs, ensure_ascii=False)
@@ -516,9 +568,9 @@ def run_checker_batch(
         run_checker(
             checker_path, phase, payload, candidate,
             timeout=min(timeout, 30), compile_timeout=compile_timeout,
-            include_input=include_input, executor=executor,
+            include_input=include_input, facts=facts, executor=executor,
         )
-        for phase, payload, candidate, include_input in jobs
+        for phase, payload, candidate, include_input, facts in norm_jobs
     ]
 
 

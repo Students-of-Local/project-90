@@ -203,6 +203,10 @@ def _sha256_or_none(path: Path | None) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest() if path is not None and path.is_file() else None
 
 
+def _current_builtin_preprocessor_sha256() -> str | None:
+    return _sha256_or_none(Path(__file__).resolve().parent / "preprocess.py")
+
+
 def skill_assets_sha256(skill_dir: Path) -> str | None:
     """Return deterministic SHA-256 of evals/assets/* when present, else None."""
     from p90.runner import _sha256_json
@@ -218,7 +222,10 @@ def skill_assets_sha256(skill_dir: Path) -> str | None:
     return _sha256_json(entries) if entries else None
 
 
-def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
+_UNSET: Any = object()
+
+
+def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: Any = _UNSET) -> dict[str, Any]:
     """The SHA-256 values `evaluate_skill` records, recomputed from the current skill files."""
     from p90.runner import _sha256_json
 
@@ -229,7 +236,24 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
         "checker_sha256": _sha256_or_none(spec.checker_path),
         "split_sha256": _sha256_or_none(spec.heldout_path),
     }
-    bundle = sorted(h for h in (hashes["manifest_sha256"], hashes["skill_md_sha256"], hashes["renderer_sha256"], hashes["checker_sha256"]) if h)
+    preprocessors = list(getattr(spec, "preprocessors", ()) or ())
+    if preprocessors:
+        hashes["preprocessors"] = preprocessors
+        hashes["builtin_preprocessor_sha256"] = (
+            _current_builtin_preprocessor_sha256()
+            if builtin_preprocessor_sha256 is _UNSET
+            else builtin_preprocessor_sha256
+        )
+    bundle = sorted(
+        h
+        for h in (
+            hashes["manifest_sha256"],
+            hashes["skill_md_sha256"],
+            hashes["renderer_sha256"],
+            hashes["checker_sha256"],
+        )
+        if h
+    )
     hashes["skill_bundle_sha256"] = _sha256_json(bundle)
     assets_hash = skill_assets_sha256(spec.skill_dir)
     if assets_hash is not None:
@@ -237,23 +261,61 @@ def skill_evidence_hashes(spec: Any) -> dict[str, str | None]:
     return hashes
 
 
-def provenance_reasons(skill_id: str, evidence: dict[str, Any], spec: Any) -> list[str]:
+def provenance_reasons(
+    skill_id: str,
+    evidence: dict[str, Any],
+    spec: Any,
+    *,
+    builtin_preprocessor_sha256: Any = _UNSET,
+) -> list[str]:
     """Why the evidence cannot be tied to the skill files it certifies (empty when every hash matches)."""
     recorded = evidence.get("provenance")
     if not isinstance(recorded, dict):
         return [f"{skill_id}: evidence has no provenance block, so it cannot be tied to the skill it certifies"]
-    expected = skill_evidence_hashes(spec)
+    expected = skill_evidence_hashes(spec, builtin_preprocessor_sha256=builtin_preprocessor_sha256)
     keys = list(EVIDENCE_PROVENANCE_KEYS)
+    reasons: list[str] = []
+    mode_used = evidence.get("mode")
+    if isinstance(mode_used, str) and mode_used in {"bare", "bare_schema"}:
+        if (
+            recorded.get("preprocessors") is not None
+            or recorded.get("builtin_preprocessor_sha256") is not None
+        ):
+            reasons.append(f"{skill_id}: {mode_used} baseline evidence must not claim preprocessing provenance")
+    else:
+        if mode_used is not None and not (isinstance(mode_used, str) and mode_used in {"distilled", "hybrid"}):
+            reasons.append(f"{skill_id}: unrecognized evidence mode {mode_used!r}")
+        if "preprocessors" in expected or recorded.get("preprocessors") is not None:
+            keys.append("preprocessors")
+        if "builtin_preprocessor_sha256" in expected or recorded.get("builtin_preprocessor_sha256") is not None:
+            exp_sha = expected.get("builtin_preprocessor_sha256")
+            if "builtin_preprocessor_sha256" in expected and not (
+                isinstance(exp_sha, str) and len(exp_sha) == 64 and all(c in "0123456789abcdef" for c in exp_sha)
+            ):
+                reasons.append(
+                    f"{skill_id}: cannot verify evidence provenance builtin_preprocessor_sha256 (current preprocess.py digest unavailable)"
+                )
+            else:
+                keys.append("builtin_preprocessor_sha256")
     if "assets_sha256" in expected or recorded.get("assets_sha256") is not None:
         keys.append("assets_sha256")
-    return [
+    reasons.extend(
         f"{skill_id}: evidence provenance {key} does not match the current skill (regenerate the held-out evidence on this content)"
         for key in keys
         if recorded.get(key) != expected.get(key)
-    ]
+    )
+    return reasons
 
 
-def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, heldout_ids: list[str], spec: Any) -> list[str]:
+def evidence_reasons(
+    skill_id: str,
+    evidence: dict[str, Any],
+    *,
+    mode: str,
+    heldout_ids: list[str],
+    spec: Any,
+    builtin_preprocessor_sha256: Any = _UNSET,
+) -> list[str]:
     """Why an evidence file is not a real, self-consistent blind held-out run of this skill.
 
     A summary is a claim; only the trials are evidence. Every number the gate reports is recomputed from the
@@ -346,7 +408,9 @@ def evidence_reasons(skill_id: str, evidence: dict[str, Any], *, mode: str, held
     outputs = [t.get("final_output") for t in trials if isinstance(t, dict)]
     if len(outputs) > 1 and len({o for o in outputs if isinstance(o, str)}) == 1:
         reasons.append(f"{skill_id}: {mode} evidence has one identical output for every trial")
-    return reasons + provenance_reasons(skill_id, evidence, spec)
+    return reasons + provenance_reasons(
+        skill_id, evidence, spec, builtin_preprocessor_sha256=builtin_preprocessor_sha256
+    )
 
 
 def _sampling_reasons(skill_id: str, bare: dict[str, Any], distilled: dict[str, Any]) -> list[str]:
@@ -364,7 +428,13 @@ def _evidence_case_ids(evidence: dict[str, Any]) -> list[str]:
     return sorted({str(t.get("case_id")) for t in evidence.get("trials", []) if isinstance(t, dict)})
 
 
-def evaluate_certification(skill_id: str, root: Path | None = None, *, official: bool = True) -> CertificationReport:
+def evaluate_certification(
+    skill_id: str,
+    root: Path | None = None,
+    *,
+    official: bool = True,
+    builtin_preprocessor_sha256: Any = _UNSET,
+) -> CertificationReport:
     """Strictly verify Stage 1 (deep security scan) + Stage 2 (0-failure <=3B P vs NP bar)."""
     base = root or repo_root()
     reasons: list[str] = []
@@ -409,7 +479,14 @@ def evaluate_certification(skill_id: str, root: Path | None = None, *, official:
         for evidence_mode, evidence in (("bare", bare), ("bare_schema", bare_schema), ("distilled", dist)):
             if evidence is not None:
                 reasons.extend(
-                    evidence_reasons(skill_id, evidence, mode=evidence_mode, heldout_ids=heldout_ids, spec=spec)
+                    evidence_reasons(
+                        skill_id,
+                        evidence,
+                        mode=evidence_mode,
+                        heldout_ids=heldout_ids,
+                        spec=spec,
+                        builtin_preprocessor_sha256=builtin_preprocessor_sha256,
+                    )
                 )
 
     model_name: str | None = None
@@ -845,7 +922,7 @@ def compute_build_id(
 ) -> str:
     """Compute a deterministic short build ID from catalog contents, results logs, and brand assets."""
     hasher = hashlib.sha256()
-    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id"}}
+    canonical = {k: v for k, v in catalog.items() if k not in {"generated_utc", "build_id", "builtin_preprocessor_sha256"}}
     hasher.update(json.dumps(canonical, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
     if latest_results:
         hasher.update(b"\n--latest-results--\n")
@@ -1141,12 +1218,12 @@ def build_site(
 
 
 def _build_skill_catalog_record(
-    args: tuple[str, Path],
+    args: tuple[str, Path, str | None],
 ) -> tuple[str, dict[str, Any], bool, int | None, int | None, str, list[str], int]:
-    sid, base = args
+    sid, base, preproc_sha = args
     spec = load_skill(sid, base)
     m = spec.manifest
-    cert = evaluate_certification(sid, base, official=True)
+    cert = evaluate_certification(sid, base, official=True, builtin_preprocessor_sha256=preproc_sha)
     fulfills = cert.fulfills
     dev_rows = load_jsonl(spec.dev_path)
     heldout_rows = load_jsonl(spec.heldout_path)
@@ -1222,6 +1299,7 @@ def _build_skill_catalog_record(
 def build_catalog(root: Path | None = None) -> dict[str, Any]:
     """Build the searchable P90 catalog JSON connecting all canonical tasks to monorepo skills."""
     base = root or repo_root()
+    preproc_sha = _current_builtin_preprocessor_sha256()
     registry, raw_tasks = load_all_registry_tasks(base)
     built_ids = discover_skills(base) if (base / "skills").is_dir() else []
 
@@ -1240,7 +1318,7 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
     from p90.security import parallel_skill_map
 
     for sid, rec, is_cert, dist_total, dist_failures, tier, fulfills, heldout_count in parallel_skill_map(
-        [(sid, base) for sid in built_ids], _build_skill_catalog_record
+        [(sid, base, preproc_sha) for sid in built_ids], _build_skill_catalog_record
     ):
         skill_records[sid] = rec
         if is_cert:
@@ -1339,6 +1417,7 @@ def build_catalog(root: Path | None = None) -> dict[str, Any]:
         "hypothesis": registry.get("hypothesis", ""),
         "reference_student": registry.get("reference_student", ""),
         "max_params_b": MAX_TOASTER_PARAMS_B,
+        "builtin_preprocessor_sha256": preproc_sha,
         "certification_policy": {
             "stage_1_security": "Zero-execution hardened static/AST scan (p90 scan --strict) + ClamAV virus scan + human maintainer review BEFORE any skill code runs.",
             "stage_2_p_vs_np": f"Independent P vs NP verification: 0 failures across >= {MIN_CERT_TRIALS} blind held-out trials (>= {MIN_HELDOUT_CASES} cases x >= {MIN_CERT_SEEDS} seeds) on <= {MAX_TOASTER_PARAMS_B}B model, SKILL.md <= {MAX_SKILL_LINES} lines, >= {MIN_DEV_CASES} disjoint dev cases.",
@@ -1478,15 +1557,115 @@ def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
     return True
 
 
+def _parse_valid_preprocessors_field(raw_obj: dict[str, Any]) -> list[str] | None:
+    """Validate declared preprocessors strictly against schema rules; return None on any invalid/unsupported declaration."""
+    from p90.schema import BUILTIN_PREPROCESSORS
+
+    if "preprocessor" in raw_obj:
+        return None
+    if "preprocessors" not in raw_obj:
+        return []
+    pre = raw_obj["preprocessors"]
+    if not isinstance(pre, list):
+        return None
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in pre:
+        if not isinstance(item, str) or item not in BUILTIN_PREPROCESSORS or item in seen:
+            return None
+        seen.add(item)
+        out.append(item)
+    return out
+
+
+def _current_skill_preprocessors_map(base: Path) -> dict[str, list[str]] | None:
+    """Return skill_id -> ordered preprocessors list from current disk manifests, or None on read/parse/schema error."""
+    skills_dir = base / "skills"
+    if not skills_dir.is_dir():
+        return {}
+    out: dict[str, list[str]] = {}
+    for mf in skills_dir.glob("*/manifest.json"):
+        try:
+            raw = json.loads(mf.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(raw, dict):
+            return None
+        parsed = _parse_valid_preprocessors_field(raw)
+        if parsed is None:
+            return None
+        if parsed:
+            out[mf.parent.name] = parsed
+    return out
+
+
+def _catalog_preprocessors_match_disk(base: Path, loaded_skills: list[Any]) -> bool:
+    """Verify every skill's top-level AND nested evidence preprocessors in cached catalog agree with each other and disk."""
+    disk_map = _current_skill_preprocessors_map(base)
+    if disk_map is None:
+        return False
+    cat_map: dict[str, list[str]] = {}
+    for s in loaded_skills:
+        if not isinstance(s, dict):
+            return False
+        sid = s.get("id")
+        if not isinstance(sid, str):
+            continue
+        has_top = "preprocessors" in s
+        top_parsed: list[str] | None = None
+        if has_top:
+            top_parsed = _parse_valid_preprocessors_field({"preprocessors": s["preprocessors"]})
+            if top_parsed is None:
+                return False
+        ev = s.get("evidence")
+        has_ev = isinstance(ev, dict) and "preprocessors" in ev
+        ev_parsed: list[str] | None = None
+        if has_ev:
+            ev_parsed = _parse_valid_preprocessors_field({"preprocessors": ev["preprocessors"]})
+            if ev_parsed is None:
+                return False
+        if has_top and has_ev and top_parsed != ev_parsed:
+            return False
+        eff = top_parsed if has_top else (ev_parsed if has_ev else [])
+        if eff:
+            cat_map[sid] = eff
+    return cat_map == disk_map
+
+
 def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dict[str, Any]:
     """Load and hydrate site/catalog.json when fresh, falling back to build_catalog(root)."""
     base = root or repo_root()
     cat_path = base / "site" / "catalog.json"
     if not rebuild and _catalog_cache_fresh(base, cat_path):
         try:
+            cur_preproc_sha = _current_builtin_preprocessor_sha256()
             loaded = json.loads(cat_path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and isinstance(loaded.get("skills"), list) and "stats" in loaded:
-                return hydrate_catalog(loaded)
+            if (
+                isinstance(loaded, dict)
+                and isinstance(loaded.get("skills"), list)
+                and "stats" in loaded
+            ):
+                has_preproc_key = "builtin_preprocessor_sha256" in loaded
+                rec_preproc_sha = loaded.get("builtin_preprocessor_sha256")
+                uses_preproc = any(
+                    isinstance(s, dict)
+                    and (
+                        s.get("preprocessors")
+                        or (isinstance(s.get("evidence"), dict) and s["evidence"].get("preprocessors"))
+                    )
+                    for s in loaded["skills"]
+                )
+                preproc_ok = (
+                    isinstance(cur_preproc_sha, str)
+                    and len(cur_preproc_sha) == 64
+                    and _catalog_preprocessors_match_disk(base, loaded["skills"])
+                    and (
+                        rec_preproc_sha == cur_preproc_sha
+                        or (not has_preproc_key and not uses_preproc)
+                    )
+                )
+                if preproc_ok:
+                    return hydrate_catalog(loaded)
         except (OSError, ValueError):
             pass
     return build_catalog(base)

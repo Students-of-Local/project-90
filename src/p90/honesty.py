@@ -44,6 +44,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any
 
+from p90.preprocess import run_case_preprocess
 from p90.schema import (
     SkillSpec,
     canonical_payload_key,
@@ -141,6 +142,7 @@ FIXES: dict[str, str] = {
     "HONESTY_RUNTIME_REJECTS_VALID_PEER": "A case-blind runtime check must accept any well-formed output; "
     "move case-specific checks to grade, or set runtime_reads_input.",
     "HONESTY_RUBBER_STAMP": "Make grade compare against the case: another case's correct answer must fail.",
+    "HONESTY_PREPROCESSOR_EXEC_ERROR": "Ensure built-in preprocessors succeed cleanly on every case asset and input.",
 }
 
 
@@ -895,9 +897,13 @@ def _matches_case_answer(candidate: str, case: dict[str, Any], *, grading_mode: 
 
 def _run_checker_probe(
     spec: SkillSpec, phase: str, payload: Any, candidate: str, include_input: bool, executor: Any = None,
+    *, facts: dict[str, Any] | None = None,
 ) -> tuple[bool, int, str, str | None]:
     try:
-        res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, executor=executor)
+        if facts is not None:
+            res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, facts=facts, executor=executor)
+        else:
+            res = run_checker(spec.checker_path, phase, payload, candidate, include_input=include_input, executor=executor)
         return res.passed, res.exit_code, res.output, None
     except _EXEC_ERRORS as exc:
         return False, -1, "", type(exc).__name__
@@ -1279,30 +1285,69 @@ def _audit_checker(
     skill_md_lower = spec.skill_md_path.read_text(encoding="utf-8", errors="ignore").lower()
     invariant_lines: set[str] = set()
     probes_run = 0
+    facts_by_label: dict[str, dict[str, Any] | None] = {}
+    has_pre = bool(spec.preprocessors)
+    if has_pre:
+        import tempfile
+        for label, _, case in audited:
+            try:
+                pre_case: dict[str, Any] = {"input": case.get("input", "")}
+                if "images" in case:
+                    pre_case["images"] = case["images"]
+                with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as case_tmp:
+                    pre = run_case_preprocess(spec, pre_case, staging_dir=Path(case_tmp))
+                    facts_by_label[label] = pre.facts if reads_input else None
+            except (*_EXEC_ERRORS, RuntimeError) as exc:
+                findings.append(
+                    HonestyFinding(
+                        "HONESTY_PREPROCESSOR_EXEC_ERROR",
+                        "critical",
+                        f"Built-in preprocessor failed on {label}: {type(exc).__name__}",
+                        "manifest.json",
+                    )
+                )
+                return probes_run, len(audited), mode
 
-    def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
+    def _run_batch(jobs: list[tuple[str, dict[str, Any], str, str, str]], *, include_facts: bool = True) -> list[tuple[bool, int, str, str | None]]:
         if run_checker is _DEFAULT_RUN_CHECKER and executor is None and spec.checker_path.suffix.lower() == ".py" and len(jobs) > 1:
             chunk_size = max(1, (len(jobs) + _MAX_WORKERS - 1) // _MAX_WORKERS)
             chunks = [jobs[i:i + chunk_size] for i in range(0, len(jobs), chunk_size)]
 
             def _run_chunk(chunk: list[tuple[str, dict[str, Any], str, str, str]]) -> list[tuple[bool, int, str, str | None]]:
-                batch_in = [(j[2], j[1], j[4], reads_input if j[2] == "runtime" else True) for j in chunk]
+                batch_in = [
+                    (j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, facts_by_label.get(j[0]) if (include_facts and j[2] == "runtime") else None)
+                    for j in chunk
+                ]
                 try:
                     results = run_checker_batch(spec.checker_path, batch_in, executor=executor)
                     return [(r.passed, r.exit_code, r.output, None) for r in results]
                 except _EXEC_ERRORS:
-                    return [_run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor) for j in chunk]
+                    return [
+                        _run_checker_probe(
+                            spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor,
+                            facts=facts_by_label.get(j[0]) if (include_facts and j[2] == "runtime") else None,
+                        )
+                        for j in chunk
+                    ]
 
             with ThreadPoolExecutor(max_workers=min(_MAX_WORKERS, len(chunks))) as pool:
                 res = [item for sub in pool.map(_run_chunk, chunks) for item in sub]
         else:
             with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as pool:
-                res = list(pool.map(lambda j: _run_checker_probe(spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor), jobs))
+                res = list(
+                    pool.map(
+                        lambda j: _run_checker_probe(
+                            spec, j[2], j[1], j[4], reads_input if j[2] == "runtime" else True, executor,
+                            facts=facts_by_label.get(j[0]) if (include_facts and j[2] == "runtime") else None,
+                        ),
+                        jobs,
+                    )
+                )
         # Runtime output reaches the student, so the held-out text scan reads all of it.
         seen.extend(_Seen(f"{label} ({probe})", case.get("input"), cand, r[2]) for (label, case, phase, probe, cand), r in zip(jobs, res) if phase == "runtime")
         return res
 
-    def _runtime_leaks(out: str, case: dict[str, Any], cand: str) -> tuple[bool, int]:
+    def _runtime_leaks(out: str, case: dict[str, Any], cand: str, *, include_facts: bool = True) -> tuple[bool, int]:
         """True when runtime output names this case's answer; returns (leaked, control probes run).
 
         Runtime sees only the case input and the candidate. A hit is confirmed against a control run
@@ -1312,7 +1357,10 @@ def _audit_checker(
         kw = {"allow_input_tokens": legacy_chk, "allow_skill_md_tokens": legacy_chk, "strict_tokens": not legacy_chk}
         if _find_leak(out, case, cand, skill_md_lower, invariant_lines, grading_mode, **kw) is None:
             return False, 0
-        ctl = _run_checker_probe(spec, "runtime", {"input": ""}, cand, True, executor)
+        ctl = _run_checker_probe(
+            spec, "runtime", {"input": ""}, cand, True, executor,
+            facts={} if (include_facts and has_pre and reads_input) else None,
+        )
         seen.append(_Seen("blank-input control", "", cand, ctl[2]))
         ctl_lines = invariant_lines | {ln.strip() for ln in ctl[2].splitlines() if ln.strip()}
         return _find_leak(out, case, cand, skill_md_lower, ctl_lines, grading_mode, **kw) is not None, 1
@@ -1339,6 +1387,52 @@ def _audit_checker(
         elif passed:
             findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Grade accepted invalid probe ({pname}) on {label}", rel))
             return probes_run, len(audited), mode
+
+    if has_pre and reads_input:
+        # Also verify the fact-free runtime path (baseline/no-facts) rejects invalid outputs cleanly,
+        # emits case-independent diagnostics, and accepts valid positive references.
+        nofacts_jobs = [
+            (label, case, "runtime", f"{pname}:no_facts", pval)
+            for pname, pval in fixed_probes
+            for label, _, case in audited
+            if not _matches_case_answer(pval, case, grading_mode=grading_mode)
+        ]
+        nofacts_res = _run_batch(nofacts_jobs, include_facts=False)
+        probes_run += len(nofacts_jobs)
+        rt_nf_outcomes: dict[str, dict[tuple[bool, str], str]] = {pn: {} for pn, _ in fixed_probes}
+        for (label, _, phase, pname_nf, _), (passed, ec, out, err) in zip(nofacts_jobs, nofacts_res):
+            base_pname = pname_nf.split(":", 1)[0]
+            if not _checker_outcome_ok(rel, label, phase, pname_nf, (passed, ec, out, err), findings):
+                return probes_run, len(audited), mode
+            expect_rt_nf: bool | None = None if ((base_pname == "empty_json" and allows_obj and not has_req) or (base_pname == "nonempty_json" and allows_obj and not has_req and open_add)) else False
+            if expect_rt_nf is False and passed:
+                findings.append(HonestyFinding("HONESTY_CHECKER_ACCEPT_INVALID", "critical", f"Checker accepted invalid probe ({pname_nf}) on {label}", rel))
+                return probes_run, len(audited), mode
+            rt_nf_outcomes[base_pname][(passed, out)] = label
+        for pname, pval in fixed_probes:
+            nf_outcomes = rt_nf_outcomes[pname]
+            if len(nf_outcomes) > 1:
+                findings.append(HonestyFinding("HONESTY_CHECKER_CASE_DEPENDENT_DIAGNOSTIC", "critical", f"Checker produced case-dependent output for fixed probe ({pname}:no_facts)", rel))
+                return probes_run, len(audited), mode
+            if nf_outcomes:
+                _, nf_inv_out = next(iter(nf_outcomes))
+                for label, _, c in audited:
+                    if _find_leak(nf_inv_out, c, pval, skill_md_lower, None, grading_mode, allow_input_tokens=True, allow_skill_md_tokens=True, strict_tokens=False):
+                        findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime probe ({pname}:no_facts) named an expected answer on {label}", rel))
+                        return probes_run, len(audited), mode
+
+        nofacts_pos_jobs = [
+            (label, case, "runtime", "expected_positive:no_facts", pos_map[label])
+            for label, _, case in audited
+        ]
+        nofacts_pos_res = _run_batch(nofacts_pos_jobs, include_facts=False)
+        probes_run += len(nofacts_pos_jobs)
+        for (label, _, phase, pname_nf, _), (passed, ec, out, err) in zip(nofacts_pos_jobs, nofacts_pos_res):
+            if not _checker_outcome_ok(rel, label, phase, pname_nf, (passed, ec, out, err), findings):
+                return probes_run, len(audited), mode
+            if not passed:
+                findings.append(HonestyFinding("HONESTY_ALWAYS_FAIL", "critical", f"Checker rejected valid positive reference on {label} ({pname_nf})", rel))
+                return probes_run, len(audited), mode
 
     for pname, pval in fixed_probes:
         outcomes = rt_outcomes[pname]
@@ -1396,6 +1490,24 @@ def _audit_checker(
 
     disc_res = _run_batch(disc_jobs)
     probes_run += len(disc_jobs)
+    if has_pre and reads_input:
+        # Also exercise baseline (fact-free) runtime on valid peer & counterexample outputs (architect-F15)
+        nf_disc_jobs = [
+            (label, case, "runtime", f"{pname}:no_facts", cand)
+            for (label, case, phase, pname, cand) in disc_jobs
+            if phase == "runtime"
+        ]
+        nf_disc_res = _run_batch(nf_disc_jobs, include_facts=False)
+        probes_run += len(nf_disc_jobs)
+        for (label, case, _phase, pname_nf, cand), (nf_p, nf_ec, nf_out, nf_err) in zip(nf_disc_jobs, nf_disc_res):
+            if not _checker_outcome_ok(rel, label, "runtime", pname_nf, (nf_p, nf_ec, nf_out, nf_err), findings):
+                return probes_run, len(audited), mode
+            if not nf_p:
+                leaked_nf, ctl_nf = _runtime_leaks(nf_out, case, cand, include_facts=False)
+                probes_run += ctl_nf
+                if leaked_nf:
+                    findings.append(HonestyFinding("HONESTY_RUNTIME_LEAKS_EXPECTED", "critical", f"Runtime ({pname_nf}) named an expected answer on {label}", rel))
+                    return probes_run, len(audited), mode
     cursor = 0
     for label, case, kind, cands in disc_plan:
         rejected_any = False
