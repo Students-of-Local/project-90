@@ -1998,6 +1998,13 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ("TOTAL=B4+US$50", ["B4", "US$50"]),
             ("TOTAL = B4+US$50", ["B4", "US$50"]),
             ("TOTAL=B1+US$50", ["B1", "US$50"]),
+            ("TOTAL=-B4+US$50", ["B4", "US$50"]),
+            ("TOTAL=2*B4+US$50", ["B4", "US$50"]),
+            ("TOTAL=2*US$50", ["US$50"]),
+            ("TOTAL = 2*US$50", ["US$50"]),
+            ("TOTAL=Table1[Sales]+US$50", ["US$50"]),
+            ("TOTAL=US$50+_Sales!B4", ["US$50", "B4"]),
+            ("TOTAL=US$50=B1", ["US$50", "B1"]),
             ("TOTAL=US$50%+B1", ["US$50", "B1"]),
             ("TOTAL =A$50#", ["A$50"]),
             ("TOTAL=US$50#", ["US$50"]),
@@ -2009,6 +2016,8 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             ("=SUM(B4)+AAA$12", ["B4", "AAA$12"]),
             ("SUM(B4)%+AAA$12", ["B4", "AAA$12"]),
             ("=SUM(B4)%+AAA$12", ["B4", "AAA$12"]),
+            ("=SUM(B4) % + AAA$12", ["B4", "AAA$12"]),
+            ("SUM(B4) % + AAA$12", ["B4", "AAA$12"]),
             ("=SUM(\u7a0e\u7387,US$50)", ["US$50"]),
             ("SUM(\u7a0e\u7387,US$50)", ["US$50"]),
         ):
@@ -2020,23 +2029,50 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             rra = extract_text_anchors(rr_assign)
             self.assertEqual(rra["ranges"], ["$1:$3"], f"{rr_assign!r}: {rra}")
             self.assertEqual(rra["amounts"], [], f"{rr_assign!r}: {rra}")
-        # Prose monetary subtraction and rate suffixes inside assignments retain amounts and emit no bogus inches (R44-F29/F25/F33)
+        # Labeled prose timestamps do NOT fabricate row ranges (R45-F21)
+        for ts_sample in ("Start=12:30 PM", "End = 14:45"):
+            self.assertEqual(extract_text_anchors(ts_sample)["ranges"], [], ts_sample)
+        # Colon-labeled positive single-letter currency receipts preserve amounts while prose `Copy A$1 to B$12` stays cells (R45-F20)
+        for col_sample, exp_c in (("Total:A$50", 5000), ("Budget:C$40", 4000), ("Price:S$30", 3000), ("Total:R$20", 2000)):
+            ca = extract_text_anchors(col_sample)
+            self.assertEqual([a["cents"] for a in ca["amounts"]], [exp_c], f"{col_sample!r}: {ca}")
+            self.assertEqual(ca["cell_refs"], [], f"{col_sample!r}: {ca}")
+        self.assertEqual(extract_text_anchors("Copy A$1 to B$12")["cell_refs"], ["A$1", "B$12"])
+        # Prose monetary subtraction (with/without second currency symbol, month/location after `in`) and case-insensitive rate suffixes (R45-F29/F35/F37/F22)
         for m_sample, exp_cents in (
             ("TOTAL=US$100-42.50 in USD = $57.50", [10000, -4250, 5750]),
             ("TOTAL = US$100-42.50 in USD", [10000, -4250]),
+            ("TOTAL=US$100-$42.50 = $57.50", [10000, -4250, 5750]),
+            ("TOTAL=US$100-$42.50", [10000, -4250]),
             ("TOTAL = US$50/month", [5000]),
+            ("TOTAL = US$50/Month", [5000]),
+            ("TOTAL = US$50/MONTH", [5000]),
             ("Total $100-42.50 in usd", [10000, -4250]),
             ("Total $100-42.50 IN USD", [10000, -4250]),
+            ("Total $100-42.50 in March", [10000, -4250]),
+            ("Total $100-42.50 in Boston", [10000, -4250]),
         ):
             ma = extract_text_anchors(m_sample)
             self.assertEqual([a["cents"] for a in ma["amounts"]], exp_cents, f"{m_sample!r}: {ma}")
             self.assertEqual(ma["unit_numbers"], [], f"{m_sample!r}: {ma}")
-        # Unquoted 26..31-char sheet names and leading underscore sheet names (R44-F32/F27)
+        # Labeled currency followed by signed measurement/percentage preserves BOTH amount AND negative measurement (R45-F35/F29)
+        u_px = extract_text_anchors("TOTAL=US$100-12.50 px")
+        self.assertEqual([a["cents"] for a in u_px["amounts"]], [10000])
+        self.assertEqual(u_px["unit_numbers"], [{"value": "-12.50", "unit": "px"}])
+        u_px_tight = extract_text_anchors("TOTAL=US$100-12.50px")
+        self.assertEqual([a["cents"] for a in u_px_tight["amounts"]], [10000])
+        self.assertEqual(u_px_tight["unit_numbers"], [{"value": "-12.50", "unit": "px"}])
+        u_pct = extract_text_anchors("TOTAL=US$100-10.00%")
+        self.assertEqual([a["cents"] for a in u_pct["amounts"]], [10000])
+        self.assertEqual(u_pct["unit_numbers"], [{"value": "-10.00", "unit": "%"}])
+        # Unquoted 26..31-char, leading underscore, and Unicode sheet names (R44-F32/F27, R45-F38/F34)
         for sh_expr, exp_sh, exp_cells in (
             ("=SUM(QuarterlyBudgetForecast2026!B4)", ["QuarterlyBudgetForecast2026"], ["B4"]),
             ("=SUM(_Sales!B4)", ["_Sales"], ["B4"]),
             ("=SUM(B4.ABCDEFGHIJKLMNOPQRSTUVW!C5)", ["B4.ABCDEFGHIJKLMNOPQRSTUVW"], ["C5"]),
             ("=SUM(A123456789012345678901234567890!D2)", ["A123456789012345678901234567890"], ["D2"]),
+            ("=SUM(\u58f2\u4e0aQ1!B4)", ["\u58f2\u4e0aQ1"], ["B4"]),
+            ("=SUM(\u58f2\u4e0a!B4)", ["\u58f2\u4e0a"], ["B4"]),
         ):
             sha = extract_text_anchors(sh_expr)
             self.assertEqual(sha["sheet_names"], exp_sh, f"{sh_expr!r}: {sha}")
@@ -2200,7 +2236,7 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 self.accesses += 1
                 return super().__getitem__(key)
 
-        for pattern in ("=A[", "SUM(", "FOO(["):
+        for pattern in ("=A[", "SUM(", "FOO([", "a=b="):
             s_adv = _CountingStr(pattern * 4000)
             _fspans(s_adv)
             self.assertLessEqual(
@@ -2467,46 +2503,62 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             self.assertEqual(len(mime_parts), 1)
             self.assertTrue(mime_parts[0]["image_url"]["url"].startswith("data:image/png;base64,"))
 
-            # Non-image file named scan.png and valid PNG named scan.bin rejected in bare & text-only distilled modes with 0 backend calls (R44-F34/F18)
+            # Non-image file, truncated JPEG/PNG headers, and unsupported .bin suffixes fail closed with 0 backend calls in bare & text-only modes (R44-F34/F18, R45-F41/F33)
             fake_png = root / "fake_scan.png"
             fake_png.write_bytes(b"NOT_A_REAL_PNG_FILE_AT_ALL")
+            trunc_jpg = root / "trunc.jpg"
+            trunc_jpg.write_bytes(b"\xff\xd8")
+            trunc_png = root / "trunc.png"
+            trunc_png.write_bytes(b"\x89PNG\r\n\x1a\n")
             png_as_bin = root / "scan.bin"
             _write_pure_png(png_as_bin, 20, 20, (20, 20, 20), (20, 20, 20))
             for bad_img_mode in ("bare", "distilled"):
-                b_bad = _EmptyCapBackend()
-                with self.assertRaises(RuntimeError):
-                    run_trial(
-                        spec_txt,
-                        {"id": "bad_sig", "input": "x"},
-                        b_bad,
-                        "stub-model",
-                        mode=bad_img_mode,
-                        seed=1,
-                        temperature=0.0,
-                        max_tokens=32,
-                        max_attempts=1,
-                        think=False,
-                        skip_grade=True,
-                        override_images=(fake_png,),
-                    )
-                self.assertEqual(len(b_bad.seen_messages), 0)
-                b_bin = _EmptyCapBackend()
-                with self.assertRaises(RuntimeError):
-                    run_trial(
-                        spec_txt,
-                        {"id": "bad_bin", "input": "x"},
-                        b_bin,
-                        "stub-model",
-                        mode=bad_img_mode,
-                        seed=1,
-                        temperature=0.0,
-                        max_tokens=32,
-                        max_attempts=1,
-                        think=False,
-                        skip_grade=True,
-                        override_images=(png_as_bin,),
-                    )
-                self.assertEqual(len(b_bin.seen_messages), 0)
+                for bad_path in (fake_png, trunc_jpg, trunc_png, png_as_bin):
+                    b_bad = _EmptyCapBackend()
+                    with self.assertRaises(RuntimeError):
+                        run_trial(
+                            spec_txt,
+                            {"id": "bad_img", "input": "x"},
+                            b_bad,
+                            "stub-model",
+                            mode=bad_img_mode,
+                            seed=1,
+                            temperature=0.0,
+                            max_tokens=32,
+                            max_attempts=1,
+                            think=False,
+                            skip_grade=True,
+                            override_images=(bad_path,),
+                        )
+                    self.assertEqual(len(b_bad.seen_messages), 0)
+
+            # Runner & honesty strip id/expected/ground_truth before calling run_case_preprocess (R45-F23)
+            seen_pre_cases: list[dict] = []
+            import p90.runner as _run_iso
+            orig_run_pre = _run_iso.run_case_preprocess
+
+            def _spy_pre(sp, c_obj, **kw):
+                seen_pre_cases.append(dict(c_obj))
+                return orig_run_pre(sp, c_obj, **kw)
+
+            with mock.patch.object(_run_iso, "run_case_preprocess", side_effect=_spy_pre):
+                run_trial(
+                    spec_txt,
+                    {"id": "secret-id-99", "input": "Total $10", "expected": {"secret": 1}, "ground_truth": "xyz"},
+                    _EmptyCapBackend(),
+                    "stub-model",
+                    mode="distilled",
+                    seed=1,
+                    temperature=0.0,
+                    max_tokens=32,
+                    max_attempts=1,
+                    think=False,
+                    skip_grade=True,
+                )
+            self.assertEqual(len(seen_pre_cases), 1)
+            self.assertNotIn("id", seen_pre_cases[0])
+            self.assertNotIn("expected", seen_pre_cases[0])
+            self.assertNotIn("ground_truth", seen_pre_cases[0])
 
             # 512x512 alternating 1px black/white stripes retain within-bin sharpness above 256px grid cap with exact Pillow vs stdlib parity (R44-F19)
             stripe_png = root / "stripes512.png"
@@ -2634,6 +2686,55 @@ class TestPreprocessAndGrounding(unittest.TestCase):
                 got_ord = load_fast_catalog(cat_leg)
                 self.assertEqual(got_ord["stats"]["total_tasks"], 66)
                 m_ord.assert_called_once()
+            # Malformed disk/cache preprocessor types (dict/bool) and top-level vs evidence order mismatch rebuild cleanly without TypeError (R45-F39/F40/F32/F24)
+            leg_file.write_text(
+                json.dumps(
+                    {
+                        "builtin_preprocessor_sha256": cur_sha_now,
+                        "skills": [{"id": "pre_disk", "preprocessors": True}],
+                        "stats": {"total_tasks": 3},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 55}}) as m_bool:
+                self.assertEqual(load_fast_catalog(cat_leg)["stats"]["total_tasks"], 55)
+                m_bool.assert_called_once()
+            leg_file.write_text(
+                json.dumps(
+                    {
+                        "builtin_preprocessor_sha256": cur_sha_now,
+                        "skills": [
+                            {
+                                "id": "pre_disk",
+                                "preprocessors": ["image_stats", "image_enhance"],
+                                "evidence": {"preprocessors": ["image_enhance", "image_stats"]},
+                            }
+                        ],
+                        "stats": {"total_tasks": 3},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 44}}) as m_ev:
+                self.assertEqual(load_fast_catalog(cat_leg)["stats"]["total_tasks"], 44)
+                m_ev.assert_called_once()
+            (pre_disk / "manifest.json").write_text(
+                json.dumps({"id": "pre_disk", "preprocessors": {"text_extract": False}}), encoding="utf-8"
+            )
+            leg_file.write_text(
+                json.dumps(
+                    {
+                        "builtin_preprocessor_sha256": cur_sha_now,
+                        "skills": [{"id": "pre_disk", "preprocessors": ["text_extract"]}],
+                        "stats": {"total_tasks": 3},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch("p90.catalog.build_catalog", return_value={"skills": [], "stats": {"total_tasks": 33}}) as m_dict:
+                self.assertEqual(load_fast_catalog(cat_leg)["stats"]["total_tasks"], 33)
+                m_dict.assert_called_once()
 
             # 11. Honesty audit exercises fact-free runtime on valid peer answers and catches crashes confined to baseline wrong answers (R43-F15)
             h_skill = root / "skills" / "nf_peer_crash"
@@ -2709,6 +2810,53 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             from p90.honesty import audit_skill_honesty
             h_report = audit_skill_honesty("nf_peer_crash", root=root)
             self.assertTrue(any(f.code == "HONESTY_CHECKER_CRASH" for f in h_report.findings), h_report.findings)
+
+            # 12. Fact-free peer leak control runs blank-input control with facts=None, not facts={} (R45-F42)
+            (h_skill / "scripts" / "check.py").write_text(
+                "import argparse, json, pathlib\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    try:\n"
+                "        d = json.loads(output)\n"
+                "    except Exception:\n"
+                "        return ['FIX: json']\n"
+                "    if not isinstance(d, dict) or set(d.keys()) != {'v'} or not isinstance(d['v'], str) or not d['v']:\n"
+                "        return ['FIX: schema']\n"
+                "    if d['v'] == case_input:\n"
+                "        return []\n"
+                "    if facts is None:\n"
+                "        # On non-blank case input, leak the case answer; on blank-input control with facts=None, do NOT repeat it.\n"
+                "        # On blank-input control with facts=={} (wrong mode!), emit all answers to try to excuse the leak!\n"
+                "        if case_input == '':\n"
+                "            return ['FIX: baseline blank control']\n"
+                "        return [f'FIX: expected {case_input}']\n"
+                "    if case_input == '':\n"
+                "        return ['FIX: expected alpha beta gamma delta']\n"
+                "    return ['FIX: mismatch']\n"
+                "def check_grade(case, output):\n"
+                "    try:\n"
+                "        d = json.loads(output)\n"
+                "    except Exception:\n"
+                "        return ['FIX: json']\n"
+                "    return [] if d == case['expected'] else ['FIX: wrong']\n"
+                "if __name__ == '__main__':\n"
+                "    ap = argparse.ArgumentParser()\n"
+                "    ap.add_argument('phase')\n"
+                "    ap.add_argument('--case', required=True)\n"
+                "    ap.add_argument('--output', required=True)\n"
+                "    a = ap.parse_args()\n"
+                "    c = json.loads(pathlib.Path(a.case).read_text())\n"
+                "    o = pathlib.Path(a.output).read_text()\n"
+                "    errs = check_runtime(c.get('input', ''), o, c.get('facts')) if a.phase == 'runtime' else check_grade(c, o)\n"
+                "    if errs:\n"
+                "        print('\\n'.join(errs))\n"
+                "        raise SystemExit(1)\n",
+                encoding="utf-8",
+            )
+            h_leak_report = audit_skill_honesty("nf_peer_crash", root=root)
+            self.assertTrue(
+                any(f.code == "HONESTY_RUNTIME_LEAKS_EXPECTED" for f in h_leak_report.findings),
+                h_leak_report.findings,
+            )
 
 
 if __name__ == "__main__":

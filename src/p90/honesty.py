@@ -1291,8 +1291,11 @@ def _audit_checker(
         import tempfile
         for label, _, case in audited:
             try:
+                pre_case: dict[str, Any] = {"input": case.get("input", "")}
+                if "images" in case:
+                    pre_case["images"] = case["images"]
                 with tempfile.TemporaryDirectory(prefix="p90-honesty-pre-") as case_tmp:
-                    pre = run_case_preprocess(spec, case, staging_dir=Path(case_tmp))
+                    pre = run_case_preprocess(spec, pre_case, staging_dir=Path(case_tmp))
                     facts_by_label[label] = pre.facts if reads_input else None
             except (*_EXEC_ERRORS, RuntimeError) as exc:
                 findings.append(

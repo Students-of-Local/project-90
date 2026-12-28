@@ -1557,8 +1557,29 @@ def _catalog_cache_fresh(root: Path, catalog_path: Path) -> bool:
     return True
 
 
+def _parse_valid_preprocessors_field(raw_obj: dict[str, Any]) -> list[str] | None:
+    """Validate declared preprocessors strictly against schema rules; return None on any invalid/unsupported declaration."""
+    from p90.schema import BUILTIN_PREPROCESSORS
+
+    if "preprocessor" in raw_obj:
+        return None
+    if "preprocessors" not in raw_obj:
+        return []
+    pre = raw_obj["preprocessors"]
+    if not isinstance(pre, list):
+        return None
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in pre:
+        if not isinstance(item, str) or item not in BUILTIN_PREPROCESSORS or item in seen:
+            return None
+        seen.add(item)
+        out.append(item)
+    return out
+
+
 def _current_skill_preprocessors_map(base: Path) -> dict[str, list[str]] | None:
-    """Return skill_id -> ordered preprocessors list from current disk manifests, or None on read/parse error."""
+    """Return skill_id -> ordered preprocessors list from current disk manifests, or None on read/parse/schema error."""
     skills_dir = base / "skills"
     if not skills_dir.is_dir():
         return {}
@@ -1568,30 +1589,46 @@ def _current_skill_preprocessors_map(base: Path) -> dict[str, list[str]] | None:
             raw = json.loads(mf.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        if isinstance(raw, dict):
-            pre = raw.get("preprocessors") or []
-            if pre:
-                out[mf.parent.name] = [str(x) for x in pre]
+        if not isinstance(raw, dict):
+            return None
+        parsed = _parse_valid_preprocessors_field(raw)
+        if parsed is None:
+            return None
+        if parsed:
+            out[mf.parent.name] = parsed
     return out
 
 
 def _catalog_preprocessors_match_disk(base: Path, loaded_skills: list[Any]) -> bool:
-    """Verify every skill's ordered preprocessors in cached catalog match current disk manifests."""
+    """Verify every skill's top-level AND nested evidence preprocessors in cached catalog agree with each other and disk."""
     disk_map = _current_skill_preprocessors_map(base)
     if disk_map is None:
         return False
     cat_map: dict[str, list[str]] = {}
     for s in loaded_skills:
         if not isinstance(s, dict):
-            continue
+            return False
         sid = s.get("id")
         if not isinstance(sid, str):
             continue
-        pre = s.get("preprocessors")
-        if pre is None and isinstance(s.get("evidence"), dict):
-            pre = s["evidence"].get("preprocessors")
-        if pre:
-            cat_map[sid] = [str(x) for x in pre]
+        has_top = "preprocessors" in s
+        top_parsed: list[str] | None = None
+        if has_top:
+            top_parsed = _parse_valid_preprocessors_field({"preprocessors": s["preprocessors"]})
+            if top_parsed is None:
+                return False
+        ev = s.get("evidence")
+        has_ev = isinstance(ev, dict) and "preprocessors" in ev
+        ev_parsed: list[str] | None = None
+        if has_ev:
+            ev_parsed = _parse_valid_preprocessors_field({"preprocessors": ev["preprocessors"]})
+            if ev_parsed is None:
+                return False
+        if has_top and has_ev and top_parsed != ev_parsed:
+            return False
+        eff = top_parsed if has_top else (ev_parsed if has_ev else [])
+        if eff:
+            cat_map[sid] = eff
     return cat_map == disk_map
 
 

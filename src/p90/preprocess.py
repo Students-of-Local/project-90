@@ -156,30 +156,15 @@ _UNIT_NUM_RE = re.compile(
 )
 
 
-_CHAINED_SUB_PROSE_IN_RE = re.compile(
-    rf"{_HSPACE}in{_HSPACE}(?:[A-Za-z]{{2,}}\b)",
-    re.I | re.ASCII,
-)
-_CHAINED_SUB_PROSE_WORDS = frozenset(
-    {
-        "usd", "eur", "gbp", "cad", "aud", "nzd", "hkd", "sgd", "mxn", "twd", "jpy", "chf", "inr",
-        "total", "cash", "tax", "fee", "fees", "net", "gross", "credit", "debit", "saving", "savings",
-        "budget", "refund", "sales", "revenue", "profit", "cost", "value", "all", "full", "part",
-        "advance", "arrears", "store", "person", "transit", "effect", "dollars", "euros", "pounds",
-    }
-)
+_CHAINED_SUB_PROSE_IN_RE = re.compile(rf"{_HSPACE}in{_HSPACE}[A-Za-z]{{2,}}\b", re.I | re.ASCII)
 
 
 def _followed_by_unit(text: str, pos: int, *, in_currency_chain: bool = False) -> bool:
     """O(1)-allocation anchored check for optional horizontal whitespace followed by a supported measurement unit or '%'."""
     if _TRAILING_UNIT_RE.match(text, pos) is None:
         return False
-    if in_currency_chain:
-        pm = _CHAINED_SUB_PROSE_IN_RE.match(text, pos)
-        if pm is not None:
-            after_in = pm.group(0).strip().split(None, 1)
-            if len(after_in) == 2 and after_in[1].lower() in _CHAINED_SUB_PROSE_WORDS:
-                return False
+    if in_currency_chain and _CHAINED_SUB_PROSE_IN_RE.match(text, pos) is not None:
+        return False
     return True
 
 
@@ -187,7 +172,7 @@ def _is_valid_excel_col(col: str) -> bool:
     return len(col) <= 2 or (len(col) == 3 and col.upper() <= "XFD")
 
 
-_FORMULA_OP_CHARS = frozenset("+-*/^&<>=:")
+_FORMULA_OP_CHARS = frozenset("+-*/^&<>=:%")
 _FORMULA_BODY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$:!.,(){}+-*/^&<>='%#@")
 
 
@@ -284,9 +269,18 @@ _PROSE_ASSIGN_CURRENCY_MATCH_RE = re.compile(
     rf"(?:[+\-\u2212]{_HSPACE})?{_CURRENCY_SYM}(?:[+\-\u2212]{_HSPACE})?(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?(?![0-9A-Za-z_%\$:]|,\d|\.\d)",
     re.I | re.ASCII,
 )
+_CHAINED_SUB_MONEY_RE = re.compile(
+    rf"{_HSPACE}([-\u2212]){_HSPACE}(?:({_CURRENCY_SYM})(\d{{1,3}}(?:,\d{{3}})+|\d+)(?:\.(\d{{1,2}}))?|(\d{{1,3}}(?:,\d{{3}})+|\d+)\.(\d{{2}}))(?![A-Za-z0-9_%\$:]|\.\d)",
+    re.I | re.ASCII,
+)
 _FORMULA_CONTINUE_OPS = frozenset("+-*/^&<>=:#%")
-_PROSE_RATE_UNIT_RE = re.compile(r"[a-z]{1,12}(?![A-Za-z0-9_(\[!])", re.ASCII)
+_PROSE_RATE_UNIT_RE = re.compile(r"[A-Za-z]{1,12}(?![A-Za-z0-9_(\[!$])", re.ASCII)
 _UPPER_FUNC_START_RE = re.compile(r"[A-Z][A-Z0-9_.]{0,31}\(", re.ASCII)
+_DOLLAR_ROW_RANGE_RE = re.compile(
+    rf"(?<![A-Za-z0-9_$:])(?:\$[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$?[1-9]\d{{0,6}}|[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$[1-9]\d{{0,6}})(?![A-Za-z0-9_:]|\.\d)",
+    re.ASCII,
+)
+_ARITH_OP_RE = re.compile(r"[+\-*/^&<>]")
 _FORMULA_INTRO_WORDS = frozenset(
     {
         "enter", "type", "write", "put", "use", "formula", "formulas", "cell", "cells",
@@ -438,15 +432,26 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                 cm = _PROSE_ASSIGN_CURRENCY_MATCH_RE.match(text, k_rhs)
                 if cm is not None:
                     money_end = cm.end()
-                    while (csub := _CHAINED_SUB_DECIMAL_RE.match(text, money_end)) is not None:
-                        if _followed_by_unit(text, csub.end(), in_currency_chain=True):
+                    stopped_at_unit = False
+                    while (csub := _CHAINED_SUB_MONEY_RE.match(text, money_end)) is not None:
+                        has_sym = csub.group(2) is not None
+                        if not has_sym and _followed_by_unit(text, csub.end(), in_currency_chain=True):
+                            stopped_at_unit = True
                             break
                         money_end = csub.end()
                     k_after = money_end
                     while k_after < n and text[k_after] in _HSPACE_CHARS_SET:
                         k_after += 1
+                    if not stopped_at_unit and k_after < n and text[k_after] in ("-", "\u2212"):
+                        um = _UNIT_NUM_RE.match(text, k_after)
+                        if um is not None:
+                            k_u = um.end()
+                            while k_u < n and text[k_u] in _HSPACE_CHARS_SET:
+                                k_u += 1
+                            if k_u >= n or text[k_u] not in "+-*/^&<>=":
+                                stopped_at_unit = True
                     is_formula_cont = False
-                    if k_after < n:
+                    if not stopped_at_unit and k_after < n:
                         op_ch = text[k_after]
                         if op_ch in ("#", ":"):
                             is_formula_cont = True
@@ -454,18 +459,20 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                             k_pct = k_after + 1
                             while k_pct < n and text[k_pct] in _HSPACE_CHARS_SET:
                                 k_pct += 1
-                            if k_pct < n and text[k_pct] in "+-*/^&<>":
+                            if k_pct < n and text[k_pct] in "+-*/^&<>=":
                                 is_formula_cont = True
-                        elif op_ch in "+-*/^&<>":
+                        elif op_ch in "+-*/^&<>=":
                             k_op = k_after + 1
                             if op_ch in "<>" and k_op < n and text[k_op] in "=>":
                                 k_op += 1
                             while k_op < n and text[k_op] in _HSPACE_CHARS_SET:
                                 k_op += 1
                             if k_op < n:
-                                if op_ch == "/" and _PROSE_RATE_UNIT_RE.match(text, k_op) is not None:
+                                if op_ch == "=" and _PROSE_ASSIGN_CURRENCY_MATCH_RE.match(text, k_op) is not None:
                                     is_formula_cont = False
-                                elif text[k_op] in "$('\"{@+-" or text[k_op].isalnum():
+                                elif op_ch == "/" and _PROSE_RATE_UNIT_RE.match(text, k_op) is not None:
+                                    is_formula_cont = False
+                                elif text[k_op] in "$('\"{@+-_[" or text[k_op].isalnum():
                                     is_formula_cont = True
                     space_before_eq = i > 0 and text[i - 1] in _HSPACE_CHARS_SET
                     attached_after_eq = (
@@ -480,30 +487,44 @@ def _formula_spans(text: str) -> tuple[_SpanIndex, _SpanIndex, _SpanIndex, _Span
                         force_formula = True
                         rhs_start = i + 1
                     else:
-                        prose_curr_spans.append((cm.start(), cm.end()))
+                        prose_curr_spans.append((cm.start(), money_end))
                         i = money_end
                         continue
                 elif k_rhs < n and text[k_rhs] not in ("\n", "\r"):
-                    # Non-currency RHS after a label assignment: enter formula scanner when RHS is unmistakably spreadsheet syntax
-                    # (`TOTAL=B4+US$50`, `TOTAL = B4+US$50`, `TOTAL=$1:$3`, `TOTAL=SUM(...)`, `TOTAL=Sheet1!B4`, `TOTAL={1,2}+AAA$12`).
-                    is_sheet_rhs = (
-                        _ROW_RANGE_RE.match(text, k_rhs) is not None
-                        or _CELL_RANGE_RE.match(text, k_rhs) is not None
-                        or _SHEET_QUAL_RE.match(text, k_rhs) is not None
-                        or _UPPER_FUNC_START_RE.match(text, k_rhs) is not None
-                        or text[k_rhs] in ("{", "(", "@")
+                    # Scan-then-classify non-currency labeled RHS once in O(n): recognize spreadsheet expressions
+                    # (`TOTAL=-B4+US$50`, `TOTAL=2*B4+US$50`, `TOTAL=Table1[Sales]+US$50`, `TOTAL=$1:$3`) while
+                    # leaving prose timestamps/values (`Start=12:30 PM`, `End = 14:45`, `status = ok`) untouched.
+                    cand_strs: list[tuple[int, int]] = []
+                    cand_structs: list[tuple[int, int]] = []
+                    cand_end = _scan_formula_expr(
+                        text,
+                        k_rhs,
+                        n,
+                        dquote_end,
+                        squote_end,
+                        bracket_end,
+                        cand_strs,
+                        cand_structs,
+                        last_nonspace="=",
                     )
-                    if not is_sheet_rhs:
-                        crm = _CELL_REF_RE.match(text, k_rhs)
-                        if crm is not None:
-                            k_cr = crm.end()
-                            while k_cr < n and text[k_cr] in _HSPACE_CHARS_SET:
-                                k_cr += 1
-                            if k_cr < n and text[k_cr] in _FORMULA_CONTINUE_OPS:
-                                is_sheet_rhs = True
-                    if is_sheet_rhs:
-                        force_formula = True
-                        rhs_start = k_rhs
+                    expr = text[k_rhs:cand_end]
+                    is_sheet_rhs = bool(
+                        cand_structs
+                        or _UPPER_FUNC_START_RE.search(expr)
+                        or _SHEET_QUAL_RE.search(expr)
+                        or _CELL_RANGE_RE.search(expr)
+                        or _DOLLAR_ROW_RANGE_RE.search(expr)
+                        or any(c in expr for c in ("(", "{", "#", "@"))
+                        or (_ARITH_OP_RE.search(expr) is not None and _CELL_REF_RE.search(expr) is not None)
+                    )
+                    if is_sheet_rhs and cand_end > i + 1:
+                        spans.append((i, cand_end))
+                        str_spans.extend(cand_strs)
+                        struct_spans.extend(cand_structs)
+                        i = max(cand_end, i + 1)
+                        continue
+                    i = max(cand_end, i + 1)
+                    continue
 
         # Leading '=' starts a spreadsheet formula when forced by continuation/intro prose, or when not attached
         # to a preceding label (`TOTAL=`) and immediately followed by a non-whitespace formula token.
@@ -671,7 +692,7 @@ def _accept_cell_ref(
             p = ms - 1
             while p >= 0 and text[p] in _HSPACE_CHARS_SET:
                 p -= 1
-            if p >= 0 and text[p] in ("-", "\u2212"):
+            if p >= 0 and text[p] in ("-", "\u2212", ":"):
                 return False
         return len(col) <= 2 and col not in _NON_CELL_CURRENCY_PREFIXES and col not in _NON_CELL_TWO_LETTER_WORDS
     if sheet_qualified:
@@ -684,8 +705,7 @@ def _accept_cell_ref(
 
 
 _SHEET_QUAL_RE = re.compile(
-    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|(?<![A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_.]{{0,30}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$?[1-9]))",
-    re.ASCII,
+    rf"(?:'((?:[^'\n\r]|''){{1,64}})'|(?<![\w.])([^\W\d][\w.]{{0,30}})){_HSPACE}!(?=\$?(?:[A-Za-z]|[1-9]\d{{0,6}}{_HSPACE}:{_HSPACE}\$?[1-9]))"
 )
 _BARE_SHEET_RE = re.compile(r"\b(Sheet\d+|Tab\d+)\b", re.ASCII)
 _NON_CELL_PREFIXES = frozenset({"Q1", "Q2", "Q3", "Q4", "H1", "H2", "P0", "P1", "P2", "P3", "V1", "V2", "V3"})

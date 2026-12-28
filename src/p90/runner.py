@@ -153,7 +153,7 @@ def _build_user_message(
     override_images: tuple[Path, ...] | None = None,
 ) -> dict[str, Any]:
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
-    from p90.preprocess import _validate_override_images
+    from p90.preprocess import _assert_image_bounds, _validate_override_images
 
     images = case.get("images")
     audio = case.get("audio")
@@ -173,6 +173,7 @@ def _build_user_message(
     for idx, path in enumerate(img_paths, 1):
         if len(img_paths) > 1:
             parts.append({"type": "text", "text": f"Frame {idx}:"})
+        _assert_image_bounds(path)
         raw_bytes = path.read_bytes()
         mime = _detect_image_mime(raw_bytes, path)
         b64 = base64.b64encode(raw_bytes).decode("ascii")
@@ -232,8 +233,12 @@ def run_trial(
     elif mode in {"distilled", "hybrid"}:
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
         if has_pre:
+            # Strip id/expected/ground_truth before preprocessing so preprocessors never see blind grading fields
+            pre_case: dict[str, Any] = {"input": case.get("input", "")}
+            if "images" in case:
+                pre_case["images"] = case["images"]
             with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
-                pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp), override_images=override_images)
+                pre = run_case_preprocess(spec, pre_case, staging_dir=Path(pre_tmp), override_images=override_images)
                 prompt_with_facts = (
                     f"{pre.prompt_block}\n\n[USER INPUT]\n{input_text}"
                     if pre.prompt_block
