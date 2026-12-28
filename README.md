@@ -39,7 +39,7 @@ Full auto-generated two-tier scoreboard (splitting **Unstructured / Messy-Input 
 > For Tier 2 **Deterministic Routed Tool Suites** (where bare runs had no access to the routing schema or renderer), `docs/SCOREBOARD.md` reports unique held-out cases and multi-seed gate runs separately and omits raw `Bare -> Distilled` percentage-point deltas rather than advertising `+100 pp`.
 
 <!-- p90:status-summary:start -->
-**25,292 unique held-out cases** (75,876/75,876 multi-seed gate runs, 3 seeds at temp=0, 0 failures) | P90 Certified: 11,023 canonical workflows packaged & verified (623 skills) · 27 awaiting tests (487 unstructured extraction · 136 deterministic routed tool suites) across 76 domains on a 1.1 GB local neuro-symbolic stack (<=3B routing & extraction + audited deterministic code).
+**25,294 unique held-out cases** (75,882/75,882 multi-seed gate runs, 3 seeds at temp=0, 0 failures) | P90 Certified: 11,023 canonical workflows packaged & verified (623 skills) · 27 awaiting tests (487 unstructured extraction · 136 deterministic routed tool suites) across 76 domains on a 1.1 GB local neuro-symbolic stack (<=3B routing & extraction + audited deterministic code).
 <!-- p90:status-summary:end -->
 
 ### Live Site Updates (`dbaney.com/p90`)
