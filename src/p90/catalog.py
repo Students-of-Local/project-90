@@ -222,7 +222,7 @@ def skill_assets_sha256(skill_dir: Path) -> str | None:
     return _sha256_json(entries) if entries else None
 
 
-def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: str | None = None) -> dict[str, str | None]:
+def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: str | None = None) -> dict[str, Any]:
     """The SHA-256 values `evaluate_skill` records, recomputed from the current skill files."""
     from p90.runner import _sha256_json
 

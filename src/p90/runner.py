@@ -144,16 +144,16 @@ def _build_user_message(
     """Return a plain text user message, or an OpenAI multimodal content array when case has images/audio."""
     images = case.get("images")
     audio = case.get("audio")
-    if not override_images and not images and not audio:
-        return {"role": "user", "content": prompt_text}
-    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
-    if override_images:
+    if override_images is not None:
         img_paths = list(override_images)
     else:
         img_paths = [
             resolve_eval_asset(spec.skill_dir, rel, "images", SUPPORTED_IMAGE_SUFFIXES, require_exists=True)
             for rel in (images or ())
         ]
+    if not img_paths and not audio:
+        return {"role": "user", "content": prompt_text}
+    parts: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
     for idx, path in enumerate(img_paths, 1):
         if len(img_paths) > 1:
             parts.append({"type": "text", "text": f"Frame {idx}:"})
@@ -216,18 +216,19 @@ def run_trial(
         skill_text = _strip_frontmatter(spec.skill_md_path.read_text(encoding="utf-8"))
         if has_pre:
             with tempfile.TemporaryDirectory(prefix="p90-pre-") as pre_tmp:
-                pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp))
+                pre = run_case_preprocess(spec, case, staging_dir=Path(pre_tmp), override_images=override_images)
                 prompt_with_facts = (
                     f"{pre.prompt_block}\n\n[USER INPUT]\n{input_text}"
                     if pre.prompt_block
                     else input_text
                 )
                 decision_input = prompt_with_facts
+                effective_images = pre.enhanced_images if pre.enhanced_images else override_images
                 user_msg = _build_user_message(
                     spec,
                     case,
                     prompt_with_facts,
-                    override_images=(pre.enhanced_images or override_images),
+                    override_images=effective_images,
                 )
         else:
             user_msg = _build_user_message(spec, case, input_text, override_images=override_images)

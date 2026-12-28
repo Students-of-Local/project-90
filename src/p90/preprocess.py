@@ -15,6 +15,7 @@ import re
 import sys
 import time
 import types
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -526,7 +527,7 @@ def _assert_png_chunks_valid(path: Path) -> tuple[int, int, bool]:
     return ihdr_bit_depth, ihdr_color_type, has_trns
 
 
-def _assert_image_bounds(path: Path) -> tuple[int, int]:
+def _assert_image_bounds_with_meta(path: Path) -> tuple[int, int, tuple[int, int, bool] | None]:
     """Enforce permitted image format, file-size, PNG chunk/CRC, side-length, and pixel-count caps before ANY decoder runs."""
     size_bytes = path.stat().st_size
     if size_bytes > _MAX_PNG_FILE_BYTES:
@@ -538,8 +539,7 @@ def _assert_image_bounds(path: Path) -> tuple[int, int]:
     is_webp = len(magic) >= 12 and magic[:4] == b"RIFF" and magic[8:12] == b"WEBP"
     if not (is_png or is_jpeg or is_webp):
         raise RuntimeError(f"Image {path.name!r} is not a permitted PNG, JPEG, or WEBP file.")
-    if is_png:
-        _assert_png_chunks_valid(path)
+    png_meta: tuple[int, int, bool] | None = _assert_png_chunks_valid(path) if is_png else None
     dims = _stdlib_image_dimensions(path)
     if dims is None:
         try:
@@ -553,6 +553,12 @@ def _assert_image_bounds(path: Path) -> tuple[int, int]:
         raise RuntimeError(
             f"Image {path.name!r} dimensions {w}x{h} exceed {_MAX_IMAGE_DIM} side / {_MAX_PNG_PIXELS} pixel limits."
         )
+    return w, h, png_meta
+
+
+def _assert_image_bounds(path: Path) -> tuple[int, int]:
+    """Enforce permitted image format, file-size, PNG chunk/CRC, side-length, and pixel-count caps before ANY decoder runs."""
+    w, h, _ = _assert_image_bounds_with_meta(path)
     return w, h
 
 
@@ -664,7 +670,7 @@ def _decode_16bit_rgb_trns_png(path: Path) -> Any:
                     out_rgb[dst_off + 2] = b16 >> 8
     try:
         if not dobj.eof:
-            tail = dobj.decompress(dobj.unconsumed_tail + feed[feed_pos:], 1)
+            tail = dobj.decompress(dobj.unconsumed_tail + bytes(feed[feed_pos:]), 1)
             feed_pos = len(feed)
             if tail:
                 raise RuntimeError(f"Unexpected trailing IDAT data in {path.name!r}.")
@@ -731,11 +737,7 @@ def _open_bounded_rgb(path: Path) -> Any:
     """Open a permitted image via Pillow after enforcing shared bounds without mutating global Image.MAX_IMAGE_PIXELS."""
     from PIL import Image, ImageOps
 
-    _assert_image_bounds(path)
-    png_meta: tuple[int, int, bool] | None = None
-    with path.open("rb") as fh:
-        if fh.read(8) == b"\x89PNG\r\n\x1a\n":
-            png_meta = _assert_png_chunks_valid(path)
+    _w, _h, png_meta = _assert_image_bounds_with_meta(path)
     if png_meta is not None:
         bd, ct, has_trns = png_meta
         if bd == 16 and ct == 2 and has_trns:
@@ -1464,16 +1466,13 @@ def extract_text_anchors(input_text: str) -> dict[str, Any]:
     }
 
 
-def _budget_facts_and_prompt(facts: dict[str, Any], custom_context: str = "") -> tuple[dict[str, Any], str]:
+def _budget_facts_and_prompt(facts: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """Produce one budgeted facts dict and its exact prompt block so student and checker see identical facts."""
-    ctx_clean = custom_context.strip()
-    ctx_section = f"[PREPROCESSED CONTEXT]\n{ctx_clean}" if ctx_clean else ""
     facts_prefix = "[PREPROCESSED FACTS]\n"
-    sep = "\n\n" if (facts and ctx_section) else ""
-    facts_budget = _MAX_PROMPT_FACTS_CHARS - len(ctx_section) - len(sep) - (len(facts_prefix) if facts else 0)
+    facts_budget = _MAX_PROMPT_FACTS_CHARS - (len(facts_prefix) if facts else 0)
 
     budgeted_facts: dict[str, Any] = facts
-    sections: list[str] = []
+    assembled = ""
     if facts:
         if facts_budget <= 2:
             raise RuntimeError(
@@ -1484,10 +1483,7 @@ def _budget_facts_and_prompt(facts: dict[str, Any], custom_context: str = "") ->
             raise RuntimeError(
                 f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget."
             )
-        sections.append(f"{facts_prefix}{compact}")
-    if ctx_section:
-        sections.append(ctx_section)
-    assembled = "\n\n".join(sections)
+        assembled = f"{facts_prefix}{compact}"
     if len(assembled) > _MAX_PROMPT_FACTS_CHARS:
         raise RuntimeError(
             f"Combined preprocessed prompt block exceeds {_MAX_PROMPT_FACTS_CHARS}-character budget ({len(assembled)} chars)."
@@ -1495,8 +1491,8 @@ def _budget_facts_and_prompt(facts: dict[str, Any], custom_context: str = "") ->
     return budgeted_facts, assembled
 
 
-def _format_prompt_block(facts: dict[str, Any], custom_context: str = "") -> str:
-    return _budget_facts_and_prompt(facts, custom_context)[1]
+def _format_prompt_block(facts: dict[str, Any]) -> str:
+    return _budget_facts_and_prompt(facts)[1]
 
 
 def _extract_input_anchors(raw: Any) -> dict[str, Any]:
@@ -1560,11 +1556,26 @@ def _extract_input_anchors(raw: Any) -> dict[str, Any]:
     return merged
 
 
+def _validate_override_images(override_images: Sequence[Path]) -> list[Path]:
+    resolved: list[Path] = []
+    if len(override_images) > _MAX_CASE_IMAGES:
+        raise RuntimeError(f"Case has {len(override_images)} override images; max allowed is {_MAX_CASE_IMAGES}.")
+    for raw_p in override_images:
+        p = Path(raw_p)
+        if p.is_symlink() or not p.is_file():
+            raise RuntimeError(f"Override image {p.name!r} must be an existing non-symlink regular file.")
+        if p.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
+            raise RuntimeError(f"Override image {p.name!r} has unsupported suffix {p.suffix!r}.")
+        resolved.append(p)
+    return resolved
+
+
 def run_case_preprocess(
     spec: SkillSpec,
     case: dict[str, Any],
     *,
     staging_dir: Path | None = None,
+    override_images: Sequence[Path] | None = None,
 ) -> PreprocessResult:
     """Run declared built-in deterministic preprocessors for one case.
 
@@ -1576,9 +1587,18 @@ def run_case_preprocess(
     t0 = time.perf_counter()
     facts: dict[str, Any] = {}
     enhanced_images: list[Path] = []
-    image_paths = _resolve_case_images(spec, case) if case.get("images") else []
-    for p in image_paths:
-        _assert_image_bounds(p)
+    uses_images = any(p in {"image_stats", "image_enhance"} for p in spec.preprocessors)
+    if uses_images:
+        if override_images is not None:
+            image_paths = _validate_override_images(override_images)
+        elif case.get("images"):
+            image_paths = _resolve_case_images(spec, case)
+        else:
+            image_paths = []
+        for p in image_paths:
+            _assert_image_bounds(p)
+    else:
+        image_paths = []
     active_images = list(image_paths)
     images_source = "original"
     raw_input = case.get("input", "")

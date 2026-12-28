@@ -1736,6 +1736,223 @@ class TestPreprocessAndGrounding(unittest.TestCase):
             p_dash_b = subprocess.run([sys.executable, "-B", "-c", verify_snip], env=env_pyc, capture_output=True, text=True, check=False)
             self.assertEqual(p_dash_b.returncode, 0, p_dash_b.stderr)
 
+    def test_16bit_rgb_trns_tail_boundary_and_override_images(self) -> None:
+        """Regression tests for R38 F1 (16-bit RGB+tRNS bytes+memoryview tail) and architect-F1 (override_images threading)."""
+        try:
+            import PIL.Image  # noqa: F401
+        except ImportError:
+            self.skipTest("Pillow required for 16-bit RGB+tRNS and override_images tests")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1a. Valid 11000x1 16-bit RGB+tRNS PNG (row_bytes=66001 > 65536 -> dobj.eof is False after row 0)
+            w_wide = 11000
+            trns_rgb = (0x1234, 0x5678, 0x9ABC)
+            wide_row = bytearray([0])
+            for x in range(w_wide):
+                if x == 0:
+                    wide_row.extend(struct.pack(">HHH", *trns_rgb))
+                else:
+                    wide_row.extend(struct.pack(">HHH", 0x1000, 0x2000, 0x3000))
+            png_wide = root / "wide16_trns.png"
+            png_wide.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", w_wide, 1, 16, 2, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">HHH", *trns_rgb))
+                + _mk_chunk(b"IDAT", zlib.compress(bytes(wide_row)))
+                + _mk_chunk(b"IEND", b"")
+            )
+            rgb_wide = _open_bounded_rgb(png_wide)
+            self.assertEqual(rgb_wide.size, (w_wide, 1))
+            self.assertEqual(rgb_wide.getpixel((0, 0)), (255, 255, 255))
+            self.assertEqual(rgb_wide.getpixel((1, 0)), (0x10, 0x20, 0x30))
+
+            # 1b. Valid >65,536-byte compressed IDAT 16-bit RGB+tRNS PNG whose Adler-32 trailer crosses 65,536
+            rng_rows = bytearray()
+            state = 0x13579BDF
+            for y in range(140):
+                rng_rows.append(0)
+                for x in range(96):
+                    if x == 0 and y == 0:
+                        rng_rows.extend(struct.pack(">HHH", *trns_rgb))
+                    else:
+                        state = (state * 1103515245 + 12345) & 0xFFFFFFFF
+                        r16 = (state >> 16) & 0xFFFF
+                        state = (state * 1103515245 + 12345) & 0xFFFFFFFF
+                        g16 = (state >> 16) & 0xFFFF
+                        state = (state * 1103515245 + 12345) & 0xFFFFFFFF
+                        b16 = (state >> 16) & 0xFFFF
+                        if (r16, g16, b16) == trns_rgb:
+                            r16 ^= 1
+                        rng_rows.extend(struct.pack(">HHH", r16, g16, b16))
+            idat_big = zlib.compress(bytes(rng_rows), level=1)
+            self.assertGreater(len(idat_big), 65536)
+            png_big = root / "big_idat16_trns.png"
+            png_big.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 96, 140, 16, 2, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">HHH", *trns_rgb))
+                + _mk_chunk(b"IDAT", idat_big)
+                + _mk_chunk(b"IEND", b"")
+            )
+            rgb_big = _open_bounded_rgb(png_big)
+            self.assertEqual(rgb_big.size, (96, 140))
+            self.assertEqual(rgb_big.getpixel((0, 0)), (255, 255, 255))
+
+            # 1c. Truncated Adler-32 trailer on 4x4 16-bit RGB+tRNS PNG raises RuntimeError (never TypeError)
+            small_rows = b"".join(b"\x00" + struct.pack(">HHH", 0x0400, 0x0800, 0x0C00) * 4 for _ in range(4))
+            trunc_idat = zlib.compress(small_rows)[:-2]
+            png_trunc = root / "trunc_adler16_trns.png"
+            png_trunc.write_bytes(
+                b"\x89PNG\r\n\x1a\n"
+                + _mk_chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 16, 2, 0, 0, 0))
+                + _mk_chunk(b"tRNS", struct.pack(">HHH", *trns_rgb))
+                + _mk_chunk(b"IDAT", trunc_idat)
+                + _mk_chunk(b"IEND", b"")
+            )
+            with self.assertRaises(RuntimeError):
+                _open_bounded_rgb(png_trunc)
+
+            # 2. run_trial(..., override_images=[dark_png]) threads override_images into run_case_preprocess
+            #    both with no case["images"] and when case["images"] points to a conflicting light_png.
+            skill_dir = root / "skills" / "ovr_skill"
+            assets_dir = skill_dir / "evals" / "assets"
+            assets_dir.mkdir(parents=True)
+            light_png = assets_dir / "light.png"
+            _write_pure_png(light_png, 32, 32, (240, 240, 240), (240, 240, 240))
+            ext_dir = root / "external"
+            ext_dir.mkdir()
+            dark_png = ext_dir / "dark.png"
+            _write_pure_png(dark_png, 48, 32, (10, 10, 10), (10, 10, 10))
+
+            (skill_dir / "SKILL.md").write_text("Return JSON with width and tone.\n", encoding="utf-8")
+            (skill_dir / "scripts").mkdir()
+            (skill_dir / "scripts" / "check.py").write_text(
+                "import json\n"
+                "def check_runtime(case_input, output, facts=None):\n"
+                "    obj = json.loads(output)\n"
+                "    imgs = (facts or {}).get('image_stats', {}).get('images', [])\n"
+                "    if not imgs:\n"
+                "        return ['FIX: expected at least one preprocessed image']\n"
+                "    if imgs[0]['width'] != obj.get('width') or imgs[0]['tone'] != obj.get('tone'):\n"
+                "        return [f\"FIX: mismatch facts={imgs[0]} obj={obj}\"]\n"
+                "    return []\n"
+                "def check_grade(case, output):\n"
+                "    return []\n",
+                encoding="utf-8",
+            )
+            (skill_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "id": "ovr_skill",
+                        "name": "Override Image Skill",
+                        "version": "1.0.0",
+                        "domain": "vision",
+                        "max_params_b": 3.0,
+                        "bare_prompt": "Inspect the image.",
+                        "runtime_reads_input": True,
+                        "preprocessors": ["image_enhance", "image_stats"],
+                        "checker": "scripts/check.py",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (skill_dir / "evals" / "dev.jsonl").write_text('{"id":"d1","input":"inspect"}\n', encoding="utf-8")
+            (skill_dir / "evals" / "heldout.jsonl").write_text('{"id":"h1","input":"inspect"}\n', encoding="utf-8")
+            spec_ovr = load_skill("ovr_skill", root=root)
+
+            class _CaptureBackend:
+                def __init__(self) -> None:
+                    self.seen_messages: list[list[dict]] = []
+
+                def chat(self, *, model, messages, seed, temperature, max_tokens, think=None, response_schema=None, schema_name=None):
+                    self.seen_messages.append(messages)
+                    return ChatResponse(
+                        content=json.dumps({"width": 48, "tone": "dark"}),
+                        thinking="",
+                        latency_ms=1.0,
+                        tokens_in=10,
+                        tokens_out=10,
+                        tok_per_sec=100.0,
+                    )
+
+            # 2a. External image with no case["images"]
+            b1 = _CaptureBackend()
+            rec1 = run_trial(
+                spec_ovr,
+                {"id": "live1", "input": "inspect dark"},
+                b1,
+                "stub-model",
+                mode="distilled",
+                seed=1,
+                temperature=0.0,
+                max_tokens=64,
+                max_attempts=1,
+                think=False,
+                skip_grade=True,
+                override_images=(dark_png,),
+            )
+            self.assertTrue(rec1.runtime_passed, rec1.runtime_log)
+            user_parts1 = b1.seen_messages[0][1]["content"]
+            self.assertIsInstance(user_parts1, list)
+            self.assertIn('"width":48', user_parts1[0]["text"])
+            self.assertIn('"enhanced_count":1', user_parts1[0]["text"])
+
+            # 2b. Conflicting case["images"] (light.png) must be overridden by dark_png in both facts and multimodal payload
+            b2 = _CaptureBackend()
+            rec2 = run_trial(
+                spec_ovr,
+                {"id": "live2", "input": "inspect override", "images": ["evals/assets/light.png"]},
+                b2,
+                "stub-model",
+                mode="distilled",
+                seed=1,
+                temperature=0.0,
+                max_tokens=64,
+                max_attempts=1,
+                think=False,
+                skip_grade=True,
+                override_images=(dark_png,),
+            )
+            self.assertTrue(rec2.runtime_passed, rec2.runtime_log)
+            user_parts2 = b2.seen_messages[0][1]["content"]
+            self.assertIn('"width":48', user_parts2[0]["text"])
+            self.assertIn('"tone":"dark"', user_parts2[0]["text"])
+            self.assertEqual(len([p for p in user_parts2 if p.get("type") == "image_url"]), 1)
+
+            # 2c. Explicit empty override_images=() clears case["images"] cleanly
+            pre_empty = run_case_preprocess(
+                spec_ovr,
+                {"id": "live3", "input": "inspect empty", "images": ["evals/assets/light.png"]},
+                override_images=(),
+            )
+            self.assertEqual(pre_empty.facts["image_stats"]["count"], 0)
+            self.assertEqual(pre_empty.facts["image_enhance"]["enhanced_count"], 0)
+
+            # 2d. text_extract-only skill ignores case["images"] without failing on missing/oversized images
+            (skill_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "id": "ovr_skill",
+                        "name": "Text Only Skill",
+                        "version": "1.0.0",
+                        "domain": "text",
+                        "max_params_b": 3.0,
+                        "bare_prompt": "Extract text.",
+                        "runtime_reads_input": True,
+                        "preprocessors": ["text_extract"],
+                        "checker": "scripts/check.py",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            spec_txt = load_skill("ovr_skill", root=root)
+            pre_txt = run_case_preprocess(
+                spec_txt,
+                {"id": "t1", "input": "Total $42.50 on 2026-12-27", "images": ["evals/assets/does_not_exist.png"]},
+            )
+            self.assertEqual(pre_txt.facts["text_extract"]["dates"], ["2026-12-27"])
+
 
 if __name__ == "__main__":
     unittest.main()

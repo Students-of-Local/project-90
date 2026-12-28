@@ -252,10 +252,6 @@ def main():
     dumps, write, flush, leave, kind, size, text = json.dumps, os.write, sys.__stdout__.flush, os._exit, type, len, str
     quiet, buffer, get, sig = contextlib.redirect_stdout, io.StringIO, getattr, inspect.signature
     pos_only = inspect.Parameter.POSITIONAL_ONLY
-    pos_or_kw = inspect.Parameter.POSITIONAL_OR_KEYWORD
-    kw_only = inspect.Parameter.KEYWORD_ONLY
-    var_pos = inspect.Parameter.VAR_POSITIONAL
-    var_kw = inspect.Parameter.VAR_KEYWORD
     empty_default = inspect.Parameter.empty
     spec = importlib.util.spec_from_file_location("p90_check", "scripts/check.py")
     module = importlib.util.module_from_spec(spec)
