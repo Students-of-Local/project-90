@@ -6,11 +6,14 @@ never writes half-baked or unverified deliverables into the output directory.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import math
 import os
+import socket
 import tempfile
 import urllib.error
+import urllib.parse
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -38,6 +41,43 @@ _RENDERER_ARTIFACT_KEYS = frozenset(
 
 def default_base_url(backend_name: str) -> str:
     return DEFAULT_OLLAMA_URL if backend_name == "ollama" else DEFAULT_OPENAI_URL
+
+
+def _is_loopback_ip(raw: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(raw)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return bool(ip.is_loopback)
+
+
+def validate_base_url(base_url: str, *, loopback_only: bool = False) -> str:
+    if not isinstance(base_url, str) or not base_url.strip():
+        raise ValueError("Backend base_url must be a non-empty http(s) URL.")
+    raw = base_url.strip()
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError(f"Unsupported backend URL scheme {parsed.scheme!r}; expected http or https.")
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("Backend base_url must not contain URL credentials.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("Backend base_url must not include query parameters or fragments.")
+    port = parsed.port
+    host = parsed.hostname.lower()
+    if loopback_only:
+        allow = {h.strip().lower() for h in os.environ.get("P90_ALLOWED_BACKEND_HOSTS", "").split(",") if h.strip()}
+        if host not in allow and not _is_loopback_ip(host):
+            if host != "localhost":
+                raise ValueError(f"Refused non-loopback backend URL host {host!r}.")
+            try:
+                infos = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+            except socket.gaierror as exc:
+                raise ValueError(f"Could not resolve loopback host {host!r}: {exc}") from exc
+            if not infos or not all(_is_loopback_ip(sa[0]) for *_r, sa in infos):
+                raise ValueError(f"Refused non-loopback backend URL host {host!r}.")
+    return raw.rstrip("/")
 
 
 def _norm_str_list(val: Any) -> list[str]:
@@ -212,7 +252,7 @@ def execute_skill_run(
     out_dir: Path,
     model: str = "LFM3-1.7B-Q4_K_M",
     backend_name: str = "openai",
-    base_url: str = "http://127.0.0.1:8090",
+    base_url: str | None = None,
     images: list[str] | None = None,
     grill: bool = False,
     max_attempts: int | None = None,
@@ -221,6 +261,7 @@ def execute_skill_run(
     think: bool | None = None,
     root: Path | None = None,
     backend: Any = None,
+    loopback_only: bool = False,
 ) -> dict[str, Any]:
     """Run one P90 skill on a user prompt and return a structured outcome dict.
 
@@ -303,10 +344,19 @@ def execute_skill_run(
             }
         resolved_user_images.append(p.resolve())
 
-    norm_url = base_url.rstrip("/")
-    if backend_name == "openai" and norm_url.endswith("/v1"):
-        norm_url = norm_url[:-3]
-    active_backend = backend if backend is not None else LocalBackend(backend=backend_name, base_url=norm_url)
+    raw_url = default_base_url(backend_name) if base_url is None else base_url
+    try:
+        safe_url = validate_base_url(raw_url, loopback_only=loopback_only)
+        norm_url = safe_url[:-3] if backend_name == "openai" and safe_url.endswith("/v1") else safe_url
+        active_backend = backend if backend is not None else LocalBackend(backend=backend_name, base_url=norm_url)
+    except ValueError as exc:
+        return {
+            "ok": False, "status": "invalid_input", "exit_code": EXIT_VERIFICATION_FAILED,
+            "skill": skill_id, "model": model, "attempts": 0, "latency_ms": 0.0,
+            "user_message": f"Invalid backend base_url for '{skill_id}': {exc}", "written_files": [],
+            "fix_reasons": [f"FIX: {exc}"],
+            "next_steps": ["Use a local http://127.0.0.1:<port> server URL without embedded credentials."],
+        }
 
     def _backend_err(exc: Exception) -> dict[str, Any]:
         return {
@@ -318,11 +368,11 @@ def execute_skill_run(
             "attempts": 0,
             "latency_ms": 0.0,
             "user_message": (
-                f"Local <=3B model server at {base_url} could not complete '{skill_id}': {type(exc).__name__}: {exc}"
+                f"Local <=3B model server at {safe_url} could not complete '{skill_id}': {type(exc).__name__}: {exc}"
             ),
             "written_files": [],
             "next_steps": [
-                f"Check that your local server is running: `p90 check-model --backend {backend_name} --base-url {base_url} --model {model}`.",
+                f"Check that your local server is running: `p90 check-model --backend {backend_name} --base-url {safe_url} --model {model}`.",
                 "Start llama-server with a <=3B GGUF (such as LFM3-1.7B-Q4_K_M) or pass `--base-url` for your running server.",
                 "If no local model server is available right now, tell the user and ask whether to retry once started or handle directly in the host harness.",
             ],

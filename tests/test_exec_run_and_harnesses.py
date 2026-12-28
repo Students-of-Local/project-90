@@ -557,6 +557,24 @@ class TestExecRunAndHarnesses(unittest.TestCase):
             self.assertFalse(ok_mcp["isError"])
             self.assertEqual(seen_kwargs["base_url"], "http://127.0.0.1:11434")
 
+    def test_r2_mcp_base_url_loopback_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            _write_mini_skill_repo(root)
+            for bad_url in (
+                "https://attacker.example/v1",
+                "http://169.254.169.254/latest/meta-data",
+                "http://user:topsecret99@127.0.0.1:8090",
+                "ftp://127.0.0.1:8090",
+            ):
+                with mock.patch("p90.exec_run.execute_skill_run", side_effect=AssertionError("must not call backend")):
+                    rej = call_tool("p90_run", {"skill": "demo-doc-studio", "prompt": "hi", "out_dir": str(root / "m"), "base_url": bad_url})
+                self.assertTrue(rej["isError"], f"expected rejection for {bad_url}")
+                self.assertNotIn("topsecret99", rej["content"][0]["text"])
+            bad_direct = execute_skill_run("demo-doc-studio", "hi", out_dir=root / "m2", base_url="http://u:pw@127.0.0.1:8090", root=root)
+            self.assertEqual(bad_direct["status"], "invalid_input")
+            self.assertNotIn("pw", json.dumps(bad_direct))
+
 
 if __name__ == "__main__":
     unittest.main()

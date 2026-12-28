@@ -205,7 +205,7 @@ def call_tool(
             return _tool_result({"ok": True, "query": query, "results": hits}, secrets=secrets)
         if name == "p90_run":
             from pathlib import Path
-            from p90.exec_run import DEFAULT_MODEL, default_base_url, execute_skill_run
+            from p90.exec_run import DEFAULT_MODEL, default_base_url, execute_skill_run, validate_base_url
 
             allowed_keys = {"skill", "prompt", "out_dir", "grill", "model", "backend", "base_url", "images", "max_attempts"}
             extra_keys = set(args.keys()) - allowed_keys
@@ -220,6 +220,10 @@ def call_tool(
             if raw_backend not in {"openai", "ollama"}:
                 return _tool_result(f"Unsupported backend: {raw_backend!r}", is_error=True, secrets=secrets)
             default_url = default_base_url(raw_backend)
+            raw_base_url = args.get("base_url")
+            if raw_base_url is not None and not isinstance(raw_base_url, str):
+                return _tool_result("p90_run 'base_url' must be a string.", is_error=True, secrets=secrets)
+            checked_url = validate_base_url(raw_base_url if raw_base_url else default_url, loopback_only=True)
             raw_images = args.get("images")
             if raw_images is not None and (not isinstance(raw_images, list) or not all(isinstance(p, str) for p in raw_images)):
                 return _tool_result("p90_run 'images' must be a list of file path strings.", is_error=True, secrets=secrets)
@@ -239,10 +243,11 @@ def call_tool(
                 out_dir=Path(out_dir),
                 model=str(args.get("model") or DEFAULT_MODEL),
                 backend_name=raw_backend,
-                base_url=str(args.get("base_url") or default_url),
+                base_url=checked_url,
                 images=images,
                 grill=raw_grill,
                 max_attempts=max_attempts,
+                loopback_only=True,
             )
             return _tool_result(outcome, is_error=(not outcome.get("ok")), secrets=secrets)
         return _tool_result(f"Unknown tool: {name}", is_error=True, secrets=secrets)
