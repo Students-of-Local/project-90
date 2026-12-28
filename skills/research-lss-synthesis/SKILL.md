@@ -1,6 +1,6 @@
-# Grounded Research & Magnus Search (ms/lss) Synthesis Studio
+# Grounded Research & Local Semantic Search (LSS) Synthesis Studio
 
-Synthesize primary-source passages returned by Magnus Search (`ms search` / `ms answer` / `ms research`) into one strict JSON research brief. `scripts/check.py` enforces verbatim URL grounding (zero hallucinated links) and `scripts/render.py` compiles a formatted Markdown brief with exact APA 7 or IEEE citations.
+Synthesize primary-source passages returned by Local Semantic Search (`lss search` / `lss answer` / `lss research`) into one strict JSON research brief. `scripts/check.py` enforces verbatim URL grounding (zero hallucinated links) and `scripts/render.py` compiles a formatted Markdown brief with exact APA 7 or IEEE citations.
 
 ## Output Schema
 
@@ -17,5 +17,5 @@ Return ONLY one JSON object with exact keys:
    - `cited_urls`: the exact verbatim `https://...` URLs from the supplied passages (NEVER invent, shorten, or modify a URL).
 
 2. **Refuse (`status: "refused"`)** with cleared fields (`{"status": "refused", "query": "", "citation_style": "NONE", "verdict": "", "key_findings": [], "cited_urls": [], "refusal_reason": "<reason>"}`):
-   - `no_supporting_sources`: Magnus Search returned zero sources (`Sources: none` or `0 results`).
+   - `no_supporting_sources`: Local Semantic Search returned zero sources (`Sources: none` or `0 results`).
    - `fabrication_requested`: prompt asks to invent, fabricate, or make up fake citations/URLs.
