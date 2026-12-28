@@ -244,7 +244,7 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
         src = sources[sid]
         if not _title_matches(ref["title"], src["title"]):
             errs.append(
-                f"FIX: Reference title for {sid} does not match the supplied [{sid}] title header; copy the title between [{sid}] and the first '|'."
+                f"FIX: Reference title for {sid} must be the short source label directly after [{sid}] and before the first '|' (do not put the query or passage text in title)."
             )
         if ref["url"].strip().rstrip(".,;:") != src["url"]:
             errs.append(f"FIX: Reference url for {sid} does not match the verbatim URL in the [{sid}] header.")
