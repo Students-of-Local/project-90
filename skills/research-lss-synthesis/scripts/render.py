@@ -7,11 +7,56 @@ from pathlib import Path
 from typing import Any
 
 
+def _validate_render_input(spec: Any) -> str | None:
+    if not isinstance(spec, dict) or spec.get("status") not in ("ok", "refused"):
+        return "FIX: Spec must be a JSON object with status 'ok' or 'refused'."
+    if spec["status"] == "refused":
+        return None
+    if spec.get("citation_style") not in ("APA_7", "IEEE"):
+        return "FIX: citation_style must be APA_7 or IEEE."
+    if not isinstance(spec.get("query"), str) or not spec["query"].strip():
+        return "FIX: query must be a non-empty string."
+    if not isinstance(spec.get("verdict"), str) or not spec["verdict"].strip():
+        return "FIX: verdict must be a non-empty string."
+    kf = spec.get("key_findings")
+    if not isinstance(kf, list) or not kf:
+        return "FIX: key_findings must be a non-empty list."
+    for item in kf:
+        if not isinstance(item, dict) or not isinstance(item.get("claim"), str) or not isinstance(item.get("source_id"), str):
+            return "FIX: Each key_findings entry must be an object with string claim and source_id."
+    refs = spec.get("references")
+    if not isinstance(refs, list) or not refs:
+        return "FIX: references must be a non-empty list of {source_id, title, url} objects."
+    for ref in refs:
+        if (
+            not isinstance(ref, dict)
+            or not isinstance(ref.get("source_id"), str)
+            or not isinstance(ref.get("title"), str)
+            or not isinstance(ref.get("url"), str)
+            or not ref["title"].strip()
+            or not ref["url"].strip().startswith("http")
+        ):
+            return "FIX: Each reference must have non-empty string source_id, title, and http(s) url."
+    if not isinstance(spec.get("cited_urls"), list):
+        return "FIX: cited_urls must be a list."
+    return None
+
+
 def render_brief(spec: dict[str, Any]) -> dict[str, Any]:
     if spec.get("status") == "refused":
         return {"status": "refused", "refusal_reason": spec.get("refusal_reason"), "spec": spec, "markdown": None}
 
     style = spec["citation_style"]
+    ref_map: dict[str, tuple[int, str, str]] = {}
+    ordered_refs: list[tuple[int, str, str, str]] = []
+    for idx, ref in enumerate(spec["references"], start=1):
+        sid = ref["source_id"].strip()
+        title = ref["title"].strip()
+        url = ref["url"].strip()
+        if sid not in ref_map:
+            ref_map[sid] = (idx, title, url)
+            ordered_refs.append((idx, sid, title, url))
+
     lines = [
         f"# Research Brief: {spec['query'].strip()}",
         "",
@@ -23,13 +68,23 @@ def render_brief(spec: dict[str, Any]) -> dict[str, Any]:
         "## Grounded Findings",
     ]
     for f in spec["key_findings"]:
-        lines.append(f"- {f['claim'].strip()} [{f['source_id']}]")
-    lines.extend(["", "## Verified Primary Sources"])
-    for idx, url in enumerate(spec["cited_urls"], start=1):
-        if style == "IEEE":
-            lines.append(f"[{idx}] Primary source record, Available: {url}")
+        sid = f["source_id"].strip()
+        claim = f["claim"].strip().rstrip(".")
+        if sid in ref_map:
+            idx, title, _url = ref_map[sid]
+            cite = f"[{idx}]" if style == "IEEE" else f"({title})"
         else:
-            lines.append(f"S{idx}. Primary source archive. Retrieved from {url}")
+            cite = f"[{sid}]"
+        lines.append(f"- {claim} {cite}.")
+
+    lines.extend(["", "## Verified Primary Sources"])
+    for idx, _sid, title, url in ordered_refs:
+        if style == "IEEE":
+            lines.append(f"[{idx}] {title}, [Online]. Available: {url}")
+        else:
+            # APA 7 static online source format: no "Retrieved from" for non-updating pages
+            lines.append(f"- {title}. (n.d.). {url}")
+
     return {
         "status": "ok",
         "spec": spec,
@@ -46,13 +101,10 @@ def main() -> int:
     except Exception:
         print("FIX: Input is not valid JSON.")
         return 1
-    if not isinstance(spec, dict) or spec.get("status") not in ("ok", "refused"):
-        print("FIX: Spec must be a JSON object with valid status.")
+    err = _validate_render_input(spec)
+    if err:
+        print(err)
         return 1
-    if spec["status"] == "ok":
-        if not isinstance(spec.get("key_findings"), list) or not isinstance(spec.get("cited_urls"), list):
-            print("FIX: key_findings and cited_urls must be lists.")
-            return 1
     print(json.dumps(render_brief(spec), ensure_ascii=False))
     return 0
 

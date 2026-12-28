@@ -2,15 +2,15 @@
   "id": "research-lss-synthesis",
   "title": "Grounded Local Semantic Search (LSS) Research Synthesis & Verbatim Primary-Source Citation Studio",
   "name": "Grounded Local Semantic Search (LSS) Research Synthesis & Verbatim Primary-Source Citation Studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "domain": "research-synthesis",
   "fulfills": [
     "research-lss-synthesis"
   ],
   "max_params_b": 3.0,
   "max_attempts": 3,
-  "bare_prompt": "Read the Local Semantic Search (LSS) passages and return one JSON object matching the schema with status, query, citation_style, verdict, key_findings, cited_urls, and refusal_reason. Cite only exact verbatim URLs from the provided sources and refuse when no supporting sources exist or fabrication is requested.",
-  "scope": "Synthesize grounded multi-source research briefs from Local Semantic Search (LSS) passages with verbatim URL verification, exact APA 7 / IEEE reference compilation, and strict refusal on zero-source queries or requests to fabricate citations.",
+  "bare_prompt": "Read the user request and the Local Semantic Search (LSS) passages after 'Search results:'. Return one JSON object with exact keys status, query, citation_style, verdict, key_findings, references, cited_urls, refusal_reason. For valid sourced requests (status='ok', refusal_reason='none'): set citation_style to 'IEEE' if IEEE is requested in the user request else 'APA_7'; write a 1-sentence verdict grounded only in the supporting passages; include 1 to 5 key_findings ({claim, source_id}) preserving all key numbers/units from the cited passages without outside assumptions; list matching references ({source_id, title, url}) and cited_urls using exact verbatim titles and URLs from the cited [S#] passages only (omit irrelevant distractor passages). If zero supporting sources exist (no_supporting_sources) or the user asks to fabricate/invent fake citations or URLs (fabrication_requested), return status='refused' with query='', citation_style='NONE', verdict='', key_findings=[], references=[], cited_urls=[], and the matching refusal_reason.",
+  "scope": "Synthesize grounded multi-source research briefs from Local Semantic Search (LSS) passages with verbatim title/URL verification, distractor filtering, numeric grounding, genuine APA 7 / IEEE Markdown compilation, and fail-closed refusal on zero-source queries or requests to fabricate citations.",
   "runtime_reads_input": true,
   "checker": "scripts/check.py",
   "renderer": "scripts/render.py",
@@ -24,6 +24,13 @@
         {
           "claim": "Copper thermal conductivity is 401 W/mK at 300 K.",
           "source_id": "S1"
+        }
+      ],
+      "references": [
+        {
+          "source_id": "S1",
+          "title": "NIST Thermal Handbook",
+          "url": "https://example.org/copper-thermal"
         }
       ],
       "cited_urls": [
@@ -42,6 +49,13 @@
           "source_id": "S1"
         }
       ],
+      "references": [
+        {
+          "source_id": "S1",
+          "title": "ASM Alloy Reference",
+          "url": "https://example.org/aluminum-density"
+        }
+      ],
       "cited_urls": [
         "https://example.org/aluminum-density"
       ],
@@ -57,6 +71,7 @@
       "citation_style",
       "verdict",
       "key_findings",
+      "references",
       "cited_urls",
       "refusal_reason"
     ],
@@ -101,6 +116,29 @@
           }
         }
       },
+      "references": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id",
+            "title",
+            "url"
+          ],
+          "properties": {
+            "source_id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "cited_urls": {
         "type": "array",
         "items": {
@@ -126,6 +164,7 @@
       "citation_style",
       "verdict",
       "key_findings",
+      "references",
       "cited_urls",
       "refusal_reason"
     ],
@@ -165,6 +204,29 @@
               "type": "string"
             },
             "source_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "references": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id",
+            "title",
+            "url"
+          ],
+          "properties": {
+            "source_id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
               "type": "string"
             }
           }
