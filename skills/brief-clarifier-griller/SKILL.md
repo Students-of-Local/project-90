@@ -19,14 +19,14 @@ Return ONLY one JSON object with exact keys:
    - `cad`: 3D-printable hardware part, enclosure, bracket, mount, hook, bin, or Smoothstone CAD/STL request.
 
 2. **When `status: "needs_clarification"`** (any essential earned fact is missing, even in a long brief, or the user asks to invent placeholder data):
-   - Emit **1 to 5** `missing_fields` strictly chosen from the canonical vocabulary for that exact `artifact_type` (NEVER leak fields from another artifact type):
-     - `poster`: `event_title`, `date_time`, `venue_location`, `subject_or_photo`, `audience_cta`, `performers_or_lineup`
-     - `presentation`: `deck_title`, `target_audience`, `slide_topics`, `key_metrics`, `presenter_and_date`, `funding_or_goal`
-     - `letter`: `recipient_name`, `sender_name`, `letter_date`, `purpose_or_ask`, `address_or_location`, `supporting_facts`
-     - `document`: `document_title`, `author_and_date`, `core_facts_metrics`, `sections_or_scope`, `budget_or_citations`
-     - `website`: `site_title`, `domain`, `tagline_and_cta`, `core_sections`, `hours_or_location`
-     - `spreadsheet`: `sheet_title`, `columns_or_categories`, `numeric_rows`, `period_and_currency`, `rates_or_formulas`
-     - `cad`: `dimensions_mm`, `mounting_or_fit_mm`, `wall_or_load_spec`, `filament_material`, `printer_nozzle`
+   - Emit **1 to 5** `missing_fields` strictly chosen from the canonical vocabulary for that exact `artifact_type` (NEVER leak fields from another artifact type, and NEVER list a field the user already provided):
+     - `poster`: `event_title`, `date_time`, `venue`, `subject`, `cta`, `lineup`
+     - `presentation`: `deck_title`, `audience`, `topics`, `metrics`, `presenter`, `goal`
+     - `letter`: `recipient`, `sender`, `date`, `purpose`, `address`, `facts`
+     - `document`: `doc_title`, `author_date`, `facts`, `sections`, `budget`
+     - `website`: `site_title`, `domain`, `tagline_cta`, `sections`, `hours`
+     - `spreadsheet`: `sheet_title`, `columns`, `rows`, `period`, `rates`
+     - `cad`: `dims_mm`, `mount_mm`, `wall_load`, `material`, `nozzle`
    - Emit **2 to 4** concrete, direct questions ending with `?` in `questions`.
    - NEVER emit generic fluff ("Any other details?") and NEVER offer to invent placeholder, fake, dummy, or sample numbers.
 
@@ -45,7 +45,7 @@ Return ONLY one JSON object with exact keys:
 
 Incomplete request:
 ```json
-{"status": "needs_clarification", "artifact_type": "poster", "missing_fields": ["event_title", "date_time", "venue_location"], "questions": ["What is the exact event title?", "What date, start time, and venue address should appear on the poster?", "Do you have a real photo or visual subject to feature?"]}
+{"status": "needs_clarification", "artifact_type": "spreadsheet", "missing_fields": ["sheet_title", "rows"], "questions": ["What title should appear at the top of the workbook?", "Which exact numeric rows and column values belong in the sheet?"]}
 ```
 
 Complete request:

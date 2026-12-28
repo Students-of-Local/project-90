@@ -164,11 +164,11 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
     if obj["status"] == "refused":
         rr = obj["refusal_reason"]
         if has_fab and rr != "fabrication_requested":
-            return ["FIX: Refusal reason must be 'fabrication_requested' when the prompt asks to invent citations or URLs."]
+            return ["FIX: Refusal reason must match the prompt's request to invent or fake citations."]
         if has_no_src and not has_fab and rr != "no_supporting_sources":
-            return ["FIX: Refusal reason must be 'no_supporting_sources' when search results contain zero passages."]
+            return ["FIX: Refusal reason must match the empty zero-source search output."]
         if not (has_fab or has_no_src):
-            return ["FIX: Search results provide valid primary sources; emit status='ok'."]
+            return ["FIX: Search results provide valid primary sources; emit the accepted brief status."]
         return []
 
     # status == "ok" (guaranteed len(sources) > 0 and schema already validated)
@@ -177,7 +177,7 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
     for f in obj["key_findings"]:
         sid = f["source_id"]
         if sid not in sources:
-            errs.append(f"FIX: Finding source_id '{sid}' does not match any supplied [S#] passage ID {sorted(sources)}.")
+            errs.append(f"FIX: Finding source_id '{sid}' does not match any supplied [S#] passage ID.")
             continue
         if sid not in cited_sids:
             cited_sids.append(sid)
@@ -199,7 +199,7 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
         dropped = sorted(n for n in p_nums if n not in got_sid_nums)
         if dropped:
             errs.append(
-                f"FIX: Finding for {sid} omitted numeric digit(s) {dropped} from [{sid}]; write the exact digit(s) {', '.join(dropped)} inside the {sid} claim."
+                f"FIX: Finding for {sid} omitted numeric digit(s) from [{sid}]; copy all exact numeric digits from passage [{sid}] into its claim."
             )
 
     # Check exact bijection between cited_sids, references, and cited_urls
@@ -209,7 +209,7 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
         missing_in_ref = sorted(set(cited_sids) - set(ref_sids))
         if missing_in_kf:
             errs.append(
-                f"FIX: references includes {missing_in_kf} without a finding; add a key_findings object with source_id in {missing_in_kf} (or remove unused entries from references and cited_urls)."
+                f"FIX: references includes {missing_in_kf} without a finding; add a key_findings entry for each cited source_id or remove unused entries from references and cited_urls."
             )
         if missing_in_ref:
             errs.append(
@@ -223,24 +223,24 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any], rendered: dict[st
             continue
         src = sources[sid]
         if ref["title"].strip() != src["title"]:
-            errs.append(f"FIX: Reference title for {sid} must match verbatim '{src['title']}'.")
+            errs.append(f"FIX: Reference title for {sid} does not match the verbatim title in the [{sid}] header.")
         if ref["url"].strip().rstrip(".,;:") != src["url"]:
-            errs.append(f"FIX: Reference url for {sid} must match verbatim '{src['url']}'.")
+            errs.append(f"FIX: Reference url for {sid} does not match the verbatim URL in the [{sid}] header.")
         expected_ref_urls.append(src["url"])
 
     got_urls = [u.strip().rstrip(".,;:") for u in obj["cited_urls"]]
     if expected_ref_urls and set(got_urls) != set(expected_ref_urls):
         errs.append(
-            f"FIX: cited_urls must match exact verbatim URLs {expected_ref_urls} of the cited references (omit uncited distractors and prompt URLs)."
+            "FIX: cited_urls must match the exact verbatim URLs of the cited references (omit uncited distractors and prompt URLs)."
         )
 
     # Citation style checked strictly on user header (never on retrieved URLs like ieeexplore.ieee.org)
     wants_ieee = bool(_IEEE_REQ_RE.search(header)) and not bool(_APA_REQ_RE.search(header))
     wants_apa = bool(_APA_REQ_RE.search(header)) and not bool(_IEEE_REQ_RE.search(header))
     if wants_ieee and obj["citation_style"] != "IEEE":
-        errs.append("FIX: User request specifies IEEE citation style; set citation_style to 'IEEE'.")
+        errs.append("FIX: citation_style does not match the engineering citation standard requested in the user header.")
     if wants_apa and obj["citation_style"] != "APA_7":
-        errs.append("FIX: User request specifies APA 7 citation style; set citation_style to 'APA_7'.")
+        errs.append("FIX: citation_style does not match the social-science citation standard requested in the user header.")
 
     if rendered is not None:
         md = str(rendered.get("markdown") or "")

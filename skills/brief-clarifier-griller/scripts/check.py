@@ -12,13 +12,13 @@ REQUIRED_KEYS = {"status", "artifact_type", "missing_fields", "questions"}
 VALID_TYPES = {"poster", "presentation", "letter", "document", "website", "spreadsheet", "cad"}
 
 ALLOWED_FIELDS: dict[str, frozenset[str]] = {
-    "poster": frozenset({"event_title", "date_time", "venue_location", "subject_or_photo", "audience_cta", "performers_or_lineup"}),
-    "presentation": frozenset({"deck_title", "target_audience", "slide_topics", "key_metrics", "presenter_and_date", "funding_or_goal"}),
-    "letter": frozenset({"recipient_name", "sender_name", "letter_date", "purpose_or_ask", "address_or_location", "supporting_facts"}),
-    "document": frozenset({"document_title", "author_and_date", "core_facts_metrics", "sections_or_scope", "budget_or_citations"}),
-    "website": frozenset({"site_title", "domain", "tagline_and_cta", "core_sections", "hours_or_location"}),
-    "spreadsheet": frozenset({"sheet_title", "columns_or_categories", "numeric_rows", "period_and_currency", "rates_or_formulas"}),
-    "cad": frozenset({"dimensions_mm", "mounting_or_fit_mm", "wall_or_load_spec", "filament_material", "printer_nozzle"}),
+    "poster": frozenset({"cta", "subject", "lineup", "venue", "date_time", "event_title"}),
+    "presentation": frozenset({"goal", "presenter", "metrics", "topics", "audience", "deck_title"}),
+    "letter": frozenset({"facts", "address", "purpose", "date", "sender", "recipient"}),
+    "document": frozenset({"budget", "sections", "facts", "author_date", "doc_title"}),
+    "website": frozenset({"hours", "sections", "tagline_cta", "domain", "site_title"}),
+    "spreadsheet": frozenset({"rates", "period", "rows", "columns", "sheet_title"}),
+    "cad": frozenset({"nozzle", "material", "wall_load", "mount_mm", "dims_mm"}),
 }
 
 _SNAKE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -145,13 +145,13 @@ def _validate_schema(obj: Any) -> list[str]:
         return []
     if not (1 <= len(mf) <= 5):
         return [
-            f"FIX: You emitted {len(mf)} missing_fields; emit between 1 and 5 snake_case fields chosen from {sorted(ALLOWED_FIELDS[atype])}."
+            f"FIX: You emitted {len(mf)} missing_fields; emit between 1 and 5 canonical snake_case fields for this artifact type."
         ]
     allowed = ALLOWED_FIELDS[atype]
     bad_fields = [f for f in mf if f not in allowed]
     if bad_fields:
         return [
-            f"FIX: Invalid missing_fields {bad_fields} for artifact_type='{atype}'; choose 1 to 5 strictly from {sorted(allowed)}."
+            f"FIX: Invalid missing_fields {bad_fields} for artifact_type='{atype}'; choose 1 to 5 canonical fields listed in SKILL.md for this artifact."
         ]
     if len(set(mf)) != len(mf):
         return ["FIX: missing_fields must not contain duplicates."]
@@ -176,15 +176,22 @@ def _ground_runtime(obj: dict[str, Any], case: dict[str, Any]) -> list[str]:
     text = str(case.get("input") or "")
     inferred = _infer_type(text)
     if inferred and obj["artifact_type"] != inferred:
-        return [f"FIX: artifact_type must match the deliverable requested in the brief ('{inferred}')."]
+        return ["FIX: artifact_type does not match the primary deliverable requested in the brief."]
     effective_type = inferred or obj["artifact_type"]
     complete = _is_brief_complete(text, effective_type)
     if not complete and obj["status"] != "needs_clarification":
         return [
-            "FIX: Brief is missing required earned details (or requests placeholder data); emit status='needs_clarification' with 1 to 5 canonical missing_fields and 2 to 4 '?' questions."
+            "FIX: Brief is missing required earned details (or requests placeholder data); ask 2 to 4 '?' grilling questions with 1 to 5 canonical missing_fields."
         ]
     if complete and obj["status"] != "ready":
-        return ["FIX: Brief already supplies all required earned details; emit status='ready' with empty lists."]
+        return ["FIX: Brief already supplies all required earned details; pass it through with empty missing_fields and questions."]
+    if obj["status"] == "needs_clarification":
+        mf = set(obj["missing_fields"])
+        if effective_type == "poster":
+            if _TITLE_RE.search(text) and "event_title" in mf:
+                return ["FIX: The brief already specifies an explicit title; remove already-supplied fields from missing_fields."]
+            if _DATE_RE.search(text) and "date_time" in mf:
+                return ["FIX: The brief already specifies a date and time; remove already-supplied fields from missing_fields."]
     return []
 
 

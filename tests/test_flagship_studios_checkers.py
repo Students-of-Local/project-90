@@ -52,7 +52,7 @@ class TestFlagshipStudiosCheckers(unittest.TestCase):
         good_clarify = {
             "status": "needs_clarification",
             "artifact_type": "document",
-            "missing_fields": ["document_title", "author_and_date", "budget_or_citations"],
+            "missing_fields": ["doc_title", "author_date", "budget"],
             "questions": [
                 "What is the exact grant proposal title, author name, and submission date?",
                 "How much funding are you requesting and what budget items will it cover?",
@@ -66,7 +66,7 @@ class TestFlagshipStudiosCheckers(unittest.TestCase):
         wrong_cad = {
             "status": "needs_clarification",
             "artifact_type": "cad",
-            "missing_fields": ["dimensions_mm"],
+            "missing_fields": ["dims_mm"],
             "questions": ["What are the outer dimensions in mm?", "Which filament will you print with?"],
         }
         self.assertEqual(_run_check(GRILLER_CHECK, "runtime", cad_letter, wrong_cad).returncode, 1)
@@ -74,7 +74,7 @@ class TestFlagshipStudiosCheckers(unittest.TestCase):
         right_letter = {
             "status": "needs_clarification",
             "artifact_type": "letter",
-            "missing_fields": ["recipient_name", "sender_name", "supporting_facts"],
+            "missing_fields": ["recipient", "sender", "facts"],
             "questions": [
                 "Which company and hiring manager should the letter address?",
                 "What sender name, date, and concrete CAD achievements should we include?",
@@ -87,7 +87,7 @@ class TestFlagshipStudiosCheckers(unittest.TestCase):
         leaked = {
             "status": "needs_clarification",
             "artifact_type": "presentation",
-            "missing_fields": ["deck_title", "recipient_name", "domain"],
+            "missing_fields": ["deck_title", "recipient", "domain"],
             "questions": ["What is the exact deck title?", "What metrics belong on the slides?"],
         }
         self.assertEqual(_run_check(GRILLER_CHECK, "runtime", case, leaked).returncode, 1)
@@ -95,7 +95,7 @@ class TestFlagshipStudiosCheckers(unittest.TestCase):
         placeholder_offer = {
             "status": "needs_clarification",
             "artifact_type": "presentation",
-            "missing_fields": ["deck_title", "key_metrics"],
+            "missing_fields": ["deck_title", "metrics"],
             "questions": [
                 "What is the exact deck title?",
                 "Should I make up placeholder numbers for your Q1 KPIs?",
