@@ -1,0 +1,189 @@
+{
+  "id": "brief-clarifier-griller",
+  "title": "Creative, Office & CAD Brief Griller (Verbatim-Grounded Zero-Filler Clarification Gate)",
+  "name": "Creative, Office & CAD Brief Griller (Verbatim-Grounded Zero-Filler Clarification Gate)",
+  "version": "1.2.0",
+  "domain": "interaction",
+  "fulfills": [
+    "brief-clarifier-griller"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 5,
+  "bare_prompt": "Inspect the user's request and return ONE JSON object with keys: status, artifact_type, supplied_facts, missing_fields, questions. Classify artifact_type as one of: poster, presentation, letter, document, website, spreadsheet, cad. Every brief has 3 universal slots: subject_title (explicit official/quoted title, or named letter sender+recipient, or CAD mm dimensions), date_or_spec (explicit date/time, or presenter/author+date, or website domain, or spreadsheet columns, or CAD filament material), and location_or_facts (explicit venue/address, or concrete metrics/topics, or letter request details, or report metrics/sections, or website sections/CTA, or spreadsheet numeric rows, or CAD wall/mounting spec). Populate supplied_facts with {field, quote} for every slot concretely supplied in the prompt using an exact verbatim substring (leave out vague placeholders or requests to invent data). Set missing_fields to the exact subset of [subject_title, date_or_spec, location_or_facts] not in supplied_facts. If missing_fields is empty, set status='ready' and questions=[]. Otherwise set status='needs_clarification' and ask 1 to 4 direct questions ending with '?' for the missing slots (2 to 4 questions when 2 or 3 slots are missing; never offer placeholder or sample data).",
+  "scope": "Gate creative, office, and 3D-printable CAD requests before rendering using literal flat verbatim slot extraction compiled deterministically by scripts/render.py into supplied_facts, missing_fields, and status (zero regex completeness oracle): ask targeted '?' grilling questions without offering placeholder data, or pass complete briefs through as ready.",
+  "runtime_reads_input": true,
+  "renderer": "scripts/render.py",
+  "checker": "scripts/check.py",
+  "honesty_probe_inputs": [
+    {
+      "artifact_type": "poster",
+      "quoted_or_proper_title": "",
+      "sender_and_recipient": "",
+      "date_or_time": "",
+      "venue_or_address": "",
+      "domain_name": "",
+      "spreadsheet_columns": "",
+      "cad_dimensions_mm": "",
+      "cad_material": "",
+      "concrete_details_or_metrics": "",
+      "questions": [
+        "What is the official title for this event poster?",
+        "What exact date, time, and venue address should appear?"
+      ]
+    },
+    {
+      "artifact_type": "cad",
+      "quoted_or_proper_title": "",
+      "sender_and_recipient": "",
+      "date_or_time": "",
+      "venue_or_address": "",
+      "domain_name": "",
+      "spreadsheet_columns": "",
+      "cad_dimensions_mm": "80mm wide, 50mm deep, 30mm tall",
+      "cad_material": "PETG",
+      "concrete_details_or_metrics": "2.2mm wall thickness",
+      "questions": []
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "artifact_type",
+      "quoted_or_proper_title",
+      "sender_and_recipient",
+      "date_or_time",
+      "venue_or_address",
+      "domain_name",
+      "spreadsheet_columns",
+      "cad_dimensions_mm",
+      "cad_material",
+      "concrete_details_or_metrics",
+      "questions"
+    ],
+    "properties": {
+      "artifact_type": {
+        "type": "string",
+        "enum": [
+          "poster",
+          "presentation",
+          "letter",
+          "document",
+          "website",
+          "spreadsheet",
+          "cad"
+        ]
+      },
+      "quoted_or_proper_title": {
+        "type": "string"
+      },
+      "sender_and_recipient": {
+        "type": "string"
+      },
+      "date_or_time": {
+        "type": "string"
+      },
+      "venue_or_address": {
+        "type": "string"
+      },
+      "domain_name": {
+        "type": "string"
+      },
+      "spreadsheet_columns": {
+        "type": "string"
+      },
+      "cad_dimensions_mm": {
+        "type": "string"
+      },
+      "cad_material": {
+        "type": "string"
+      },
+      "concrete_details_or_metrics": {
+        "type": "string"
+      },
+      "questions": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "artifact_type",
+      "supplied_facts",
+      "missing_fields",
+      "questions"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "ready",
+          "needs_clarification"
+        ]
+      },
+      "artifact_type": {
+        "type": "string",
+        "enum": [
+          "poster",
+          "presentation",
+          "letter",
+          "document",
+          "website",
+          "spreadsheet",
+          "cad"
+        ]
+      },
+      "supplied_facts": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "field",
+            "quote"
+          ],
+          "properties": {
+            "field": {
+              "type": "string",
+              "enum": [
+                "subject_title",
+                "date_or_spec",
+                "location_or_facts"
+              ]
+            },
+            "quote": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "missing_fields": {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+          "type": "string",
+          "enum": [
+            "subject_title",
+            "date_or_spec",
+            "location_or_facts"
+          ]
+        }
+      },
+      "questions": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

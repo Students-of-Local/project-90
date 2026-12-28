@@ -148,6 +148,16 @@ CAPABILITIES: tuple[tuple[str, tuple[str, ...], str], ...] = (
         ("route", "which skill", "pick a skill"),
         "Liquid decision routing",
     ),
+    (
+        "brief-clarifier-griller",
+        ("grill", "clarify", "missing details", "incomplete brief", "questions"),
+        "grill the user for missing real facts instead of inventing filler",
+    ),
+    (
+        "research-lss-synthesis",
+        ("research", "synthesis", "cite", "literature", "evidence brief"),
+        "citation-grounded research brief from local search results",
+    ),
 )
 
 STOP = {

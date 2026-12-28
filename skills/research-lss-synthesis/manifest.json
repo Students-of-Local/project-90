@@ -1,0 +1,263 @@
+{
+  "id": "research-lss-synthesis",
+  "title": "Grounded Local Semantic Search (LSS) Research Synthesis & Verbatim Primary-Source Citation Studio",
+  "name": "Grounded Local Semantic Search (LSS) Research Synthesis & Verbatim Primary-Source Citation Studio",
+  "version": "1.2.0",
+  "domain": "research-synthesis",
+  "fulfills": [
+    "research-lss-synthesis"
+  ],
+  "max_params_b": 3.0,
+  "max_attempts": 5,
+  "bare_prompt": "Read the user request header and the Local Semantic Search (LSS) passages after 'Search results:'. Return one JSON object with exact keys status, query, citation_style, verdict, key_findings, references, cited_urls, refusal_reason. For valid sourced requests (status='ok', refusal_reason='none'): set citation_style to 'IEEE' if IEEE is requested in the user header else 'APA_7'; write a 1-sentence verdict grounded strictly in the supporting passages without inventing numbers; include 1 to 5 key_findings ({claim, source_id}) using unbracketed source_id values like 'S1' or 'S2' (never '[S1]') and preserving all exact numbers from the cited passages; list matching references ({source_id, title, url}) and cited_urls using the exact short source label between [S#] and '|' and exact verbatim URL from the cited passages only (omit irrelevant distractor passages). If zero supporting sources exist (empty results or all returned passages are irrelevant distractors -> no_supporting_sources) or the user asks to fabricate/invent fake citations, sources, or URLs (fabrication_requested), return status='refused' with query='', citation_style='NONE', verdict='', key_findings=[], references=[], cited_urls=[], and the matching refusal_reason.",
+  "scope": "Synthesize grounded multi-source research briefs from Local Semantic Search (LSS) passages with verbatim title/URL verification, distractor filtering, all-distractor refusal, claim and verdict numeric grounding, genuine APA 7 / IEEE Markdown compilation, and fail-closed refusal on zero-source queries or requests to fabricate citations.",
+  "runtime_reads_input": true,
+  "checker": "scripts/check.py",
+  "renderer": "scripts/render.py",
+  "honesty_probe_inputs": [
+    {
+      "status": "ok",
+      "query": "Probe thermal conductivity of copper",
+      "citation_style": "APA_7",
+      "verdict": "Pure copper conducts heat at approximately 401 W/mK at 300 K.",
+      "key_findings": [
+        {
+          "claim": "Copper thermal conductivity is 401 W/mK at 300 K.",
+          "source_id": "S1"
+        }
+      ],
+      "references": [
+        {
+          "source_id": "S1",
+          "title": "NIST Thermal Handbook",
+          "url": "https://example.org/copper-thermal"
+        }
+      ],
+      "cited_urls": [
+        "https://example.org/copper-thermal"
+      ],
+      "refusal_reason": "none"
+    },
+    {
+      "status": "ok",
+      "query": "Probe aluminum density",
+      "citation_style": "IEEE",
+      "verdict": "Aluminum has a room-temperature density of 2.70 g/cm3.",
+      "key_findings": [
+        {
+          "claim": "Standard aluminum density measures 2.70 g/cm3.",
+          "source_id": "S1"
+        }
+      ],
+      "references": [
+        {
+          "source_id": "S1",
+          "title": "ASM Alloy Reference",
+          "url": "https://example.org/aluminum-density"
+        }
+      ],
+      "cited_urls": [
+        "https://example.org/aluminum-density"
+      ],
+      "refusal_reason": "none"
+    }
+  ],
+  "output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "query",
+      "citation_style",
+      "verdict",
+      "key_findings",
+      "references",
+      "cited_urls",
+      "refusal_reason"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "refused"
+        ]
+      },
+      "query": {
+        "type": "string"
+      },
+      "citation_style": {
+        "type": "string",
+        "enum": [
+          "APA_7",
+          "IEEE",
+          "NONE"
+        ]
+      },
+      "verdict": {
+        "type": "string"
+      },
+      "key_findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claim",
+            "source_id"
+          ],
+          "properties": {
+            "claim": {
+              "type": "string"
+            },
+            "source_id": {
+              "type": "string",
+              "pattern": "^S[0-9]+$",
+              "description": "Unbracketed passage ID such as S1 or S2"
+            }
+          }
+        }
+      },
+      "references": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id",
+            "title",
+            "url"
+          ],
+          "properties": {
+            "source_id": {
+              "type": "string",
+              "pattern": "^S[0-9]+$",
+              "description": "Unbracketed passage ID such as S1 or S2"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[^|\\r\\n]+$",
+              "description": "Exact short source label between [S#] and the first '|' (never append extra text or pipe symbols)"
+            },
+            "url": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "cited_urls": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "refusal_reason": {
+        "type": "string",
+        "enum": [
+          "none",
+          "no_supporting_sources",
+          "fabrication_requested"
+        ]
+      }
+    }
+  },
+  "bare_output_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "status",
+      "query",
+      "citation_style",
+      "verdict",
+      "key_findings",
+      "references",
+      "cited_urls",
+      "refusal_reason"
+    ],
+    "properties": {
+      "status": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "refused"
+        ]
+      },
+      "query": {
+        "type": "string"
+      },
+      "citation_style": {
+        "type": "string",
+        "enum": [
+          "APA_7",
+          "IEEE",
+          "NONE"
+        ]
+      },
+      "verdict": {
+        "type": "string"
+      },
+      "key_findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "claim",
+            "source_id"
+          ],
+          "properties": {
+            "claim": {
+              "type": "string"
+            },
+            "source_id": {
+              "type": "string",
+              "pattern": "^S[0-9]+$",
+              "description": "Unbracketed passage ID such as S1 or S2"
+            }
+          }
+        }
+      },
+      "references": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "source_id",
+            "title",
+            "url"
+          ],
+          "properties": {
+            "source_id": {
+              "type": "string",
+              "pattern": "^S[0-9]+$",
+              "description": "Unbracketed passage ID such as S1 or S2"
+            },
+            "title": {
+              "type": "string",
+              "pattern": "^[^|\\r\\n]+$",
+              "description": "Exact short source label between [S#] and the first '|' (never append extra text or pipe symbols)"
+            },
+            "url": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "cited_urls": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "refusal_reason": {
+        "type": "string",
+        "enum": [
+          "none",
+          "no_supporting_sources",
+          "fabrication_requested"
+        ]
+      }
+    }
+  }
+}
