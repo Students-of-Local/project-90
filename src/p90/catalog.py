@@ -222,7 +222,10 @@ def skill_assets_sha256(skill_dir: Path) -> str | None:
     return _sha256_json(entries) if entries else None
 
 
-def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: str | None = None) -> dict[str, Any]:
+_UNSET: Any = object()
+
+
+def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: Any = _UNSET) -> dict[str, Any]:
     """The SHA-256 values `evaluate_skill` records, recomputed from the current skill files."""
     from p90.runner import _sha256_json
 
@@ -237,9 +240,9 @@ def skill_evidence_hashes(spec: Any, *, builtin_preprocessor_sha256: str | None 
     if preprocessors:
         hashes["preprocessors"] = preprocessors
         hashes["builtin_preprocessor_sha256"] = (
-            builtin_preprocessor_sha256
-            if builtin_preprocessor_sha256 is not None
-            else _current_builtin_preprocessor_sha256()
+            _current_builtin_preprocessor_sha256()
+            if builtin_preprocessor_sha256 is _UNSET
+            else builtin_preprocessor_sha256
         )
     bundle = sorted(
         h
@@ -263,7 +266,7 @@ def provenance_reasons(
     evidence: dict[str, Any],
     spec: Any,
     *,
-    builtin_preprocessor_sha256: str | None = None,
+    builtin_preprocessor_sha256: Any = _UNSET,
 ) -> list[str]:
     """Why the evidence cannot be tied to the skill files it certifies (empty when every hash matches)."""
     recorded = evidence.get("provenance")
@@ -311,7 +314,7 @@ def evidence_reasons(
     mode: str,
     heldout_ids: list[str],
     spec: Any,
-    builtin_preprocessor_sha256: str | None = None,
+    builtin_preprocessor_sha256: Any = _UNSET,
 ) -> list[str]:
     """Why an evidence file is not a real, self-consistent blind held-out run of this skill.
 
@@ -430,7 +433,7 @@ def evaluate_certification(
     root: Path | None = None,
     *,
     official: bool = True,
-    builtin_preprocessor_sha256: str | None = None,
+    builtin_preprocessor_sha256: Any = _UNSET,
 ) -> CertificationReport:
     """Strictly verify Stage 1 (deep security scan) + Stage 2 (0-failure <=3B P vs NP bar)."""
     base = root or repo_root()
@@ -1563,14 +1566,29 @@ def load_fast_catalog(root: Path | None = None, *, rebuild: bool = False) -> dic
             cur_preproc_sha = _current_builtin_preprocessor_sha256()
             loaded = json.loads(cat_path.read_text(encoding="utf-8"))
             if (
-                isinstance(cur_preproc_sha, str)
-                and len(cur_preproc_sha) == 64
-                and isinstance(loaded, dict)
+                isinstance(loaded, dict)
                 and isinstance(loaded.get("skills"), list)
                 and "stats" in loaded
-                and loaded.get("builtin_preprocessor_sha256") == cur_preproc_sha
             ):
-                return hydrate_catalog(loaded)
+                rec_preproc_sha = loaded.get("builtin_preprocessor_sha256")
+                uses_preproc = any(
+                    isinstance(s, dict)
+                    and (
+                        s.get("preprocessors")
+                        or (isinstance(s.get("evidence"), dict) and s["evidence"].get("preprocessors"))
+                    )
+                    for s in loaded["skills"]
+                )
+                preproc_ok = (
+                    isinstance(cur_preproc_sha, str)
+                    and len(cur_preproc_sha) == 64
+                    and (
+                        (rec_preproc_sha is None and not uses_preproc)
+                        or rec_preproc_sha == cur_preproc_sha
+                    )
+                )
+                if preproc_ok:
+                    return hydrate_catalog(loaded)
         except (OSError, ValueError):
             pass
     return build_catalog(base)
